@@ -12,6 +12,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 object StartIoAdManager {
 
   const val START_IO_APP_ID = "210522772"
+  const val AD_UNAVAILABLE_MESSAGE = "ကြော်ငြာ မရရှိသေးပါ၊ ခဏနေမှ ထပ်မံကြိုးစားပါ"
 
   private val initialized = AtomicBoolean(false)
 
@@ -38,27 +39,52 @@ object StartIoAdManager {
     onRewardEarned: () -> Unit,
     onError: (String) -> Unit,
   ) {
+    if (activity.isFinishing || activity.isDestroyed) return
     initialize(activity)
-    onLoadingChanged(true)
+    activity.runOnUiThread { onLoadingChanged(true) }
 
     val rewardedAd = StartAppAd(activity)
     val rewardGranted = AtomicBoolean(false)
+    val fallbackStarted = AtomicBoolean(false)
 
-    rewardedAd.setVideoListener {
+    fun grantRewardOnce() {
       if (rewardGranted.compareAndSet(false, true)) {
-        activity.runOnUiThread { onRewardEarned() }
+        activity.runOnUiThread {
+          onLoadingChanged(false)
+          onRewardEarned()
+        }
       }
     }
+
+    fun triggerInterstitialFallback() {
+      if (!fallbackStarted.compareAndSet(false, true)) return
+      if (activity.isFinishing || activity.isDestroyed) {
+        activity.runOnUiThread { onLoadingChanged(false) }
+        return
+      }
+      showInterstitialFallback(
+        activity = activity,
+        onLoadingChanged = onLoadingChanged,
+        onRewardEarned = { grantRewardOnce() },
+        onError = onError,
+      )
+    }
+
+    rewardedAd.setVideoListener { grantRewardOnce() }
 
     rewardedAd.loadAd(
       StartAppAd.AdMode.REWARDED_VIDEO,
       object : AdEventListener {
         override fun onReceiveAd(ad: Ad) {
-          onLoadingChanged(false)
+          if (activity.isFinishing || activity.isDestroyed) {
+            activity.runOnUiThread { onLoadingChanged(false) }
+            return
+          }
+          activity.runOnUiThread { onLoadingChanged(false) }
           rewardedAd.showAd(
             object : AdDisplayListener {
               override fun adHidden(ad: Ad) {
-                onLoadingChanged(false)
+                activity.runOnUiThread { onLoadingChanged(false) }
               }
 
               override fun adDisplayed(ad: Ad) = Unit
@@ -66,16 +92,75 @@ object StartIoAdManager {
               override fun adClicked(ad: Ad) = Unit
 
               override fun adNotDisplayed(ad: Ad) {
-                onLoadingChanged(false)
-                onError(ad.errorMessage ?: "Rewarded video ad could not be displayed.")
+                if (!rewardGranted.get()) {
+                  activity.runOnUiThread { onLoadingChanged(true) }
+                  triggerInterstitialFallback()
+                } else {
+                  activity.runOnUiThread { onLoadingChanged(false) }
+                }
               }
             }
           )
         }
 
         override fun onFailedToReceiveAd(ad: Ad?) {
+          triggerInterstitialFallback()
+        }
+      },
+    )
+  }
+
+  private fun showInterstitialFallback(
+    activity: Activity,
+    onLoadingChanged: (Boolean) -> Unit,
+    onRewardEarned: () -> Unit,
+    onError: (String) -> Unit,
+  ) {
+    val interstitialAd = StartAppAd(activity)
+    val terminalHandled = AtomicBoolean(false)
+
+    fun finishWithError() {
+      if (terminalHandled.compareAndSet(false, true)) {
+        activity.runOnUiThread {
           onLoadingChanged(false)
-          onError(ad?.errorMessage ?: "Rewarded video ad failed to load. Please try again.")
+          onError(AD_UNAVAILABLE_MESSAGE)
+        }
+      }
+    }
+
+    interstitialAd.loadAd(
+      StartAppAd.AdMode.AUTOMATIC,
+      object : AdEventListener {
+        override fun onReceiveAd(ad: Ad) {
+          if (activity.isFinishing || activity.isDestroyed) {
+            activity.runOnUiThread { onLoadingChanged(false) }
+            return
+          }
+          activity.runOnUiThread { onLoadingChanged(false) }
+          interstitialAd.showAd(
+            object : AdDisplayListener {
+              override fun adHidden(ad: Ad) {
+                if (terminalHandled.compareAndSet(false, true)) {
+                  activity.runOnUiThread {
+                    onLoadingChanged(false)
+                    onRewardEarned()
+                  }
+                }
+              }
+
+              override fun adDisplayed(ad: Ad) = Unit
+
+              override fun adClicked(ad: Ad) = Unit
+
+              override fun adNotDisplayed(ad: Ad) {
+                finishWithError()
+              }
+            }
+          )
+        }
+
+        override fun onFailedToReceiveAd(ad: Ad?) {
+          finishWithError()
         }
       },
     )
