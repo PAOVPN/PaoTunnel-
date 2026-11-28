@@ -35,7 +35,7 @@
 
         <meta-data
             android:name="com.startapp.sdk.APPLICATION_ID"
-            android:value="200000000" />
+            android:value="210522772" />
         <meta-data
             android:name="com.startapp.sdk.RETURN_ADS_ENABLED"
             android:value="false" />

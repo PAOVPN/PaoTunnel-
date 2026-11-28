@@ -11,7 +11,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 object StartIoAdManager {
 
-  const val START_IO_APP_ID = "200000000"
+  const val START_IO_APP_ID = "210522772"
 
   private val initialized = AtomicBoolean(false)
 
@@ -21,7 +21,7 @@ object StartIoAdManager {
     runCatching {
       StartAppSDK.init(appContext, START_IO_APP_ID, false)
       StartAppSDK.enableReturnAds(false)
-      StartAppSDK.setTestAdsEnabled(true)
+      StartAppSDK.setTestAdsEnabled(false)
       StartAppSDK.setUserConsent(appContext, "pas", System.currentTimeMillis(), false)
       // Invoke StartAppAd.enableConsent(context, false) via reflection if present on SDK variant
       runCatching {
