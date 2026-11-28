@@ -17,6 +17,7 @@ import com.example.MainActivity
 import com.example.R
 import com.example.vpn.core.XrayCoreAdapterImpl
 import com.example.vpn.core.XrayCoreEvents
+import com.example.vpn.data.VpnTimeManager
 import com.example.vpn.model.VpnProtocol
 import com.example.vpn.model.VpnServer
 import com.example.vpn.parser.VpnLinkParser
@@ -66,6 +67,7 @@ class XrayVpnService : VpnService() {
   private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private var vpnInterface: ParcelFileDescriptor? = null
   private var statsJob: Job? = null
+  private var quotaTimerJob: Job? = null
   private var coreJob: Job? = null
 
   override fun onCreate() {
@@ -98,6 +100,7 @@ class XrayVpnService : VpnService() {
   private fun connectServer(server: VpnServer) {
     coreJob?.cancel()
     statsJob?.cancel()
+    quotaTimerJob?.cancel()
 
     VpnStateHolder.setConnecting(server.id, server.name)
 
@@ -113,6 +116,11 @@ class XrayVpnService : VpnService() {
             val threat = SecurityGuard.inspectDevice(applicationContext)
             if (threat != null) {
               error(threat.message)
+            }
+
+            val remainingSeconds = VpnTimeManager.ensureInitialized(applicationContext)
+            if (remainingSeconds <= 0L) {
+              error(VpnTimeManager.OUT_OF_TIME_MESSAGE)
             }
 
             if (!XrayCoreAdapterImpl.isCoreAvailable) {
@@ -178,10 +186,12 @@ class XrayVpnService : VpnService() {
                       )
                       startForegroundNotification(server.name, connecting = false)
                       startTrafficPolling(isSsh, isSlowDns)
+                      startQuotaCountdown()
                     }
 
                     override fun onCoreStopped() {
                       statsJob?.cancel()
+                      quotaTimerJob?.cancel()
                     }
 
                     override fun onCoreLog(code: Long, message: String) = Unit
@@ -202,6 +212,7 @@ class XrayVpnService : VpnService() {
               )
               startForegroundNotification(server.name, connecting = false)
               startTrafficPolling(isSsh, isSlowDns)
+              startQuotaCountdown()
             }
           }
           .onFailure { error ->
@@ -242,9 +253,26 @@ class XrayVpnService : VpnService() {
       }
   }
 
-  private fun disconnectAndStop() {
+  private fun startQuotaCountdown() {
+    quotaTimerJob?.cancel()
+    quotaTimerJob =
+      serviceScope.launch {
+        while (isActive && XrayCoreAdapterImpl.isRunning) {
+          delay(1000L)
+          if (!isActive || !XrayCoreAdapterImpl.isRunning) break
+          val remaining = VpnTimeManager.decrementOneSecond(applicationContext)
+          if (remaining <= 0L) {
+            disconnectAndStop(expiredMessage = VpnTimeManager.OUT_OF_TIME_MESSAGE)
+            break
+          }
+        }
+      }
+  }
+
+  private fun disconnectAndStop(expiredMessage: String? = null) {
     VpnStateHolder.setDisconnecting()
     statsJob?.cancel()
+    quotaTimerJob?.cancel()
     coreJob?.cancel()
     serviceScope.launch {
       XrayCoreAdapterImpl.stop()
@@ -252,7 +280,7 @@ class XrayVpnService : VpnService() {
       SlowDnsManager.stop()
       runCatching { vpnInterface?.close() }
       vpnInterface = null
-      VpnStateHolder.setDisconnected(null)
+      VpnStateHolder.setDisconnected(expiredMessage)
       stopForegroundCompat()
       stopSelf()
     }
@@ -265,6 +293,7 @@ class XrayVpnService : VpnService() {
 
   override fun onDestroy() {
     statsJob?.cancel()
+    quotaTimerJob?.cancel()
     coreJob?.cancel()
     XrayCoreAdapterImpl.stop()
     SshTunnelManager.stop()

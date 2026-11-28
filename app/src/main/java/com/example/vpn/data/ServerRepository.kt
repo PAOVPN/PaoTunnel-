@@ -28,7 +28,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
-private val Context.vpnDataStore: DataStore<Preferences> by preferencesDataStore(name = "pao_tunnel_prefs")
+internal val Context.vpnDataStore: DataStore<Preferences> by preferencesDataStore(name = "pao_tunnel_prefs")
 
 data class RemoteUpdateOutcome(
   val serverCount: Int,

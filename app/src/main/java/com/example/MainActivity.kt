@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -24,10 +25,13 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.ui.MainScreen
 import com.example.ui.MainViewModel
 import com.example.ui.theme.PaoTunnelTheme
+import com.example.vpn.ads.StartIoAdManager
+import com.example.vpn.data.VpnTimeManager
 
 class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    StartIoAdManager.initialize(this)
     enableEdgeToEdge(
       statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
       navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
@@ -68,7 +72,9 @@ class MainActivity : ComponentActivity() {
 
         val initiateVpnConnect: () -> Unit = {
           if (viewModel.verifySecurityBeforeConnect(context)) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            if (!viewModel.verifyTimeQuotaBeforeConnect()) {
+              Toast.makeText(context, VpnTimeManager.OUT_OF_TIME_MESSAGE, Toast.LENGTH_LONG).show()
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
               ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
                 PackageManager.PERMISSION_GRANTED
             ) {
@@ -84,6 +90,15 @@ class MainActivity : ComponentActivity() {
           }
         }
 
+        val triggerWatchAd: () -> Unit = {
+          StartIoAdManager.showRewardedVideo(
+            activity = this@MainActivity,
+            onLoadingChanged = { loading -> viewModel.setRewardedAdLoading(loading) },
+            onRewardEarned = { viewModel.grantRewardedAdTime(VpnTimeManager.REWARD_AD_SECONDS) },
+            onError = { errorMsg -> viewModel.showBannerMessage(errorMsg) },
+          )
+        }
+
         MainScreen(
           uiState = uiState,
           onUpdateServers = { viewModel.updateServers() },
@@ -91,6 +106,7 @@ class MainActivity : ComponentActivity() {
           onPingSelected = { viewModel.pingSelectedServer() },
           onConnectClick = initiateVpnConnect,
           onDisconnectClick = { viewModel.disconnectVpn(context) },
+          onWatchAdClick = triggerWatchAd,
           onOpenImportDialog = { viewModel.openImportDialog() },
           onEditServer = { server -> viewModel.openEditServerDialog(server) },
           onCloseImportDialog = { viewModel.closeImportDialog() },
@@ -118,6 +134,7 @@ class MainActivity : ComponentActivity() {
           onDismissMessage = { viewModel.dismissBannerMessage() },
           onDismissVersionUpdate = { version -> viewModel.dismissVersionUpdateDialog(version) },
           onDismissSecurityWarning = { viewModel.dismissSecurityWarning() },
+          onDismissOutOfTime = { viewModel.dismissOutOfTimeDialog() },
         )
       }
     }

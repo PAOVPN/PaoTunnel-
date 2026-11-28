@@ -281,4 +281,14 @@ class ExampleUnitTest {
     assertTrue(monitored.contains("app.greyshirts.sslcapture"))
     assertTrue(monitored.contains("com.minhui.networkcapture"))
   }
+
+  @Test
+  fun vpnTimeManager_formatsHmsAndDefinesGiftAndRewardConstants() {
+    assertEquals(1800L, com.example.vpn.data.VpnTimeManager.INITIAL_FREE_SECONDS)
+    assertEquals(7200L, com.example.vpn.data.VpnTimeManager.REWARD_AD_SECONDS)
+    assertEquals("00:30:00", com.example.vpn.data.VpnTimeManager.formatHms(1800L))
+    assertEquals("00:00:00", com.example.vpn.data.VpnTimeManager.formatHms(0L))
+    assertEquals("02:30:00", com.example.vpn.data.VpnTimeManager.formatHms(1800L + 7200L))
+    assertEquals("04:30:00", com.example.vpn.data.VpnTimeManager.formatHms(1800L + 7200L + 7200L))
+  }
 }
