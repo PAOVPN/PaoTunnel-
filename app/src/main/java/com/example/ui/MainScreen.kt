@@ -142,6 +142,7 @@ fun MainScreen(
   onConnectClick: () -> Unit,
   onDisconnectClick: () -> Unit,
   onWatchAdClick: () -> Unit = {},
+  onCancelAdLoading: () -> Unit = {},
   onOpenImportDialog: () -> Unit,
   onEditServer: (VpnServer) -> Unit,
   onCloseImportDialog: () -> Unit,
@@ -540,6 +541,49 @@ fun MainScreen(
       dismissButton = {
         TextButton(onClick = onDismissOutOfTime) {
           Text("Close", color = TextSecondary)
+        }
+      },
+    )
+  }
+
+  if (uiState.isLoadingRewardedAd) {
+    AlertDialog(
+      onDismissRequest = onCancelAdLoading,
+      containerColor = ElevatedSlateCard,
+      titleContentColor = AmberConnecting,
+      textContentColor = TextPrimary,
+      title = {
+        Text(
+          text = "Loading Ad",
+          style = MaterialTheme.typography.titleLarge,
+          color = AmberConnecting,
+        )
+      },
+      text = {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(16.dp),
+          modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        ) {
+          CircularProgressIndicator(
+            color = AmberConnecting,
+            strokeWidth = 3.dp,
+            modifier = Modifier.size(32.dp),
+          )
+          Text(
+            text = "ကြော်ငြာ ခေါ်ယူနေပါသည်… ခဏစောင့်ပေးပါ",
+            style = MaterialTheme.typography.bodyMedium,
+            color = TextPrimary,
+            modifier = Modifier.testTag("loading_ad_dialog_text"),
+          )
+        }
+      },
+      confirmButton = {
+        TextButton(
+          onClick = onCancelAdLoading,
+          modifier = Modifier.testTag("cancel_ad_loading_button"),
+        ) {
+          Text("Cancel", color = TextSecondary)
         }
       },
     )

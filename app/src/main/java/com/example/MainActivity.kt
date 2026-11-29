@@ -27,11 +27,21 @@ import com.example.ui.MainViewModel
 import com.example.ui.theme.PaoTunnelTheme
 import com.example.vpn.ads.StartIoAdManager
 import com.example.vpn.data.VpnTimeManager
+import com.startapp.sdk.adsbase.StartAppAd
 
 class MainActivity : ComponentActivity() {
+
+  private var rewardedVideo: StartAppAd? = null
+  @Volatile private var adLoadCancelled: Boolean = false
+  private var latestViewModel: MainViewModel? = null
+
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     StartIoAdManager.initialize(this)
+    rewardedVideo =
+      StartIoAdManager.createAndPreloadRewardedVideo(this) {
+        latestViewModel?.grantRewardedAdTime(VpnTimeManager.REWARD_AD_SECONDS)
+      }
     enableEdgeToEdge(
       statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
       navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
@@ -39,6 +49,7 @@ class MainActivity : ComponentActivity() {
     setContent {
       PaoTunnelTheme {
         val viewModel: MainViewModel = viewModel()
+        latestViewModel = viewModel
         val uiState by viewModel.uiState.collectAsStateWithLifecycle()
         val context = LocalContext.current
         val lifecycleOwner = LocalLifecycleOwner.current
@@ -91,11 +102,15 @@ class MainActivity : ComponentActivity() {
         }
 
         val triggerWatchAd: () -> Unit = {
-          StartIoAdManager.showRewardedVideo(
+          adLoadCancelled = false
+          StartIoAdManager.showOrLoadRewardedVideo(
             activity = this@MainActivity,
+            preloadedAd = rewardedVideo,
+            onAdInstanceUpdated = { updated -> rewardedVideo = updated },
             onLoadingChanged = { loading -> viewModel.setRewardedAdLoading(loading) },
             onRewardEarned = { viewModel.grantRewardedAdTime(VpnTimeManager.REWARD_AD_SECONDS) },
-            onError = { errorMsg -> viewModel.showBannerMessage(errorMsg) },
+            onAdFailedToast = { _ -> },
+            isCancelled = { adLoadCancelled },
           )
         }
 
@@ -107,6 +122,10 @@ class MainActivity : ComponentActivity() {
           onConnectClick = initiateVpnConnect,
           onDisconnectClick = { viewModel.disconnectVpn(context) },
           onWatchAdClick = triggerWatchAd,
+          onCancelAdLoading = {
+            adLoadCancelled = true
+            viewModel.setRewardedAdLoading(false)
+          },
           onOpenImportDialog = { viewModel.openImportDialog() },
           onEditServer = { server -> viewModel.openEditServerDialog(server) },
           onCloseImportDialog = { viewModel.closeImportDialog() },
