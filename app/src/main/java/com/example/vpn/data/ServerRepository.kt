@@ -41,7 +41,7 @@ class ServerRepository(private val context: Context) {
 
   companion object {
     const val REMOTE_SERVERS_URL =
-      "https://raw.githubusercontent.com/PAOVPN/PAO-TM-VPN/main/servers.json"
+      "https://raw.githubusercontent.com/PAOVPN/PAO-TM-VPN/refs/heads/main/pao_ads_v1.json"
 
     private val KEY_REMOTE_SERVERS = stringPreferencesKey("remote_servers_json")
     private val KEY_CUSTOM_SERVERS = stringPreferencesKey("custom_servers_json")
@@ -118,7 +118,7 @@ class ServerRepository(private val context: Context) {
         val syncResult = VpnLinkParser.parseRemoteSyncPayload(body)
         val parsed = syncResult.servers
         if (parsed.isEmpty()) {
-          error("No valid VLESS, VMess, or SSH servers found in remote servers.json")
+          error("No valid VLESS, VMess, or SSH servers found in remote pao_ads_v1.json")
         }
 
         val now = System.currentTimeMillis()
