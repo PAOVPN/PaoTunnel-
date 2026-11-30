@@ -41,7 +41,7 @@ googleServices = "4.5.0"
 credentials = "1.5.0"
 googleid = "1.1.1"
 jsch = "2.28.8"
-startappSdk = "5.+"
+startappSdk = "5.5.2"
 
 
 [libraries]
