@@ -15,7 +15,7 @@ object UnityAdsManager {
 
   const val UNITY_GAME_ID = "800460281"
   const val REWARDED_PLACEMENT_ID = "Rewarded_Android"
-  const val TEST_MODE = true
+  const val TEST_MODE = false
   private const val FAILED_RELOAD_DELAY_MS = 5000L
 
   private val isInitializing = AtomicBoolean(false)

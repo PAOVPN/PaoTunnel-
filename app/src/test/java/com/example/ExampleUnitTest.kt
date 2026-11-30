@@ -8,6 +8,7 @@ import java.io.PushbackInputStream
 import java.nio.charset.StandardCharsets
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -359,9 +360,9 @@ class ExampleUnitTest {
   }
 
   @Test
-  fun unityAdsManager_configuresGameIdPlacementAndTestMode() {
+  fun unityAdsManager_configuresGameIdPlacementAndLiveMode() {
     assertEquals("800460281", com.example.vpn.ads.UnityAdsManager.UNITY_GAME_ID)
     assertEquals("Rewarded_Android", com.example.vpn.ads.UnityAdsManager.REWARDED_PLACEMENT_ID)
-    assertTrue(com.example.vpn.ads.UnityAdsManager.TEST_MODE)
+    assertFalse(com.example.vpn.ads.UnityAdsManager.TEST_MODE)
   }
 }
