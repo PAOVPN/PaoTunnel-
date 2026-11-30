@@ -306,6 +306,7 @@ object XrayConfigBuilder {
         "tlsSettings",
         JSONObject().apply {
           put("serverName", sni)
+          if (server.allowInsecure) put("allowInsecure", true)
           if (server.fingerprint.isNotBlank()) put("fingerprint", server.fingerprint)
           if (server.alpn.isNotBlank()) {
             val alpnArr = JSONArray()

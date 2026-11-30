@@ -337,38 +337,47 @@ fun AddServerDialog(
                   colors = fieldColors,
                   modifier = Modifier.weight(0.65f).testTag("ssh_host_input"),
                 )
+                val isPortInvalid =
+                  sshPortText.isNotEmpty() && (parsedSshPort == null || parsedSshPort !in 1..65535)
                 OutlinedTextField(
                   value = sshPortText,
                   onValueChange = { input ->
                     sshPortText = input.filter { it.isDigit() }.take(5)
                   },
-                  label = { Text("Port") },
+                  label = { Text("Port (1-65535)") },
                   placeholder = { Text("22", color = TextMuted) },
+                  isError = isPortInvalid,
                   singleLine = true,
                   keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                   colors = fieldColors,
-                  modifier = Modifier.weight(0.35f).testTag("ssh_port_input"),
+                  modifier = Modifier.weight(0.38f).testTag("ssh_port_input"),
                 )
               }
 
-              // Quick port chips
-              Row(
+              // Quick port chips (scrollable row supporting all common SSH / WS / CDN ports)
+              Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
               ) {
                 Text(
-                  text = "Quick Port:",
+                  text = "Quick Port (any 1–65535 supported):",
                   style = MaterialTheme.typography.labelSmall,
                   color = TextMuted,
                 )
-                listOf("22", "443", "80").forEach { preset ->
-                  val selected = sshPortText.trim() == preset
-                  MiniChip(
-                    text = preset,
-                    highlighted = selected,
-                    onClick = { sshPortText = preset },
-                  )
+                Row(
+                  modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                  horizontalArrangement = Arrangement.spacedBy(6.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  listOf("22", "80", "443", "2052", "2086", "8080", "8880").forEach { preset ->
+                    val selected = sshPortText.trim() == preset
+                    MiniChip(
+                      text = preset,
+                      highlighted = selected,
+                      onClick = { sshPortText = preset },
+                      modifier = Modifier.testTag("quick_port_chip_$preset"),
+                    )
+                  }
                 }
               }
 
@@ -669,6 +678,7 @@ private fun MiniChip(
   text: String,
   highlighted: Boolean,
   onClick: () -> Unit,
+  modifier: Modifier = Modifier,
 ) {
   Surface(
     shape = RoundedCornerShape(8.dp),
@@ -678,7 +688,7 @@ private fun MiniChip(
         1.dp,
         if (highlighted) AmberConnecting.copy(alpha = 0.6f) else SlateOutline,
       ),
-    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick),
+    modifier = modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick),
   ) {
     Text(
       text = text,

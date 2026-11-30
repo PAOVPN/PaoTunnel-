@@ -251,7 +251,7 @@ object VpnLinkParser {
           obj.optString("ip"),
           obj.optString("server"),
         )
-      val port = obj.optInt("port", obj.optString("port").toIntOrNull() ?: 22)
+      val port = parsePortValue(obj.opt("port")).let { if (it in 1..65535) it else 22 }
       val username = firstNonBlank(obj.optString("username"), obj.optString("user"))
       val password = firstNonBlank(obj.optString("password"), obj.optString("pass"))
       val rawPayload = obj.optString("payload").trim().let { if (it == "null") "" else decodeBase64PayloadSafely(it) }
@@ -272,7 +272,7 @@ object VpnLinkParser {
         } else {
           SshTunnelMode.DIRECT_PAYLOAD
         }
-      if (username.isEmpty() || (tunnelMode != SshTunnelMode.SLOW_DNS && (host.isEmpty() || port <= 0))) return null
+      if (username.isEmpty() || (tunnelMode != SshTunnelMode.SLOW_DNS && (host.isEmpty() || port !in 1..65535))) return null
       val flag = obj.optString("flag").trim()
       val displayName =
         when {
@@ -285,7 +285,7 @@ object VpnLinkParser {
       return createSshServer(
         name = displayName,
         host = host.ifBlank { "127.0.0.1" },
-        port = if (port > 0) port else 22,
+        port = port,
         username = username,
         password = password,
         payload = rawPayload,
@@ -307,9 +307,9 @@ object VpnLinkParser {
         obj.optString("ip"),
         obj.optString("server"),
       )
-    val port = obj.optInt("port", obj.optString("port").toIntOrNull() ?: 0)
+    val port = parsePortValue(obj.opt("port"))
     val uuid = firstNonBlank(obj.optString("id"), obj.optString("uuid"))
-    if (address.isEmpty() || port <= 0 || uuid.isEmpty()) return null
+    if (address.isEmpty() || port !in 1..65535 || uuid.isEmpty()) return null
 
     val network =
       firstNonBlank(obj.optString("network"), obj.optString("net"), obj.optString("transport"))
@@ -668,9 +668,10 @@ object VpnLinkParser {
     val (host, port) =
       parseHostPort(hostPort)
         ?: run {
-          if (hostPort.isNotBlank() && !hostPort.contains(":")) hostPort to 22 else return null
+          val cleanedHost = hostPort.substringBefore('/').trim()
+          if (cleanedHost.isNotBlank() && !cleanedHost.contains(":")) cleanedHost to 22 else return null
         }
-    if (username.isEmpty() || host.isEmpty() || port <= 0) return null
+    if (username.isEmpty() || host.isEmpty() || port !in 1..65535) return null
 
     val rawProxyParam = params["proxy"] ?: params["httpProxy"] ?: ""
     val (proxyHost, proxyPort) = parseProxyHostPort(rawProxyParam, "", 0)
@@ -721,7 +722,7 @@ object VpnLinkParser {
     val uuid = urlDecode(authority.substring(0, atIndex)).trim()
     val hostPort = authority.substring(atIndex + 1).trim()
     val (address, port) = parseHostPort(hostPort) ?: return null
-    if (uuid.isEmpty() || address.isEmpty() || port <= 0) return null
+    if (uuid.isEmpty() || address.isEmpty() || port !in 1..65535) return null
 
     val params = parseQueryParams(queryStr)
     val network = params["type"]?.trim()?.lowercase()?.ifEmpty { "tcp" } ?: "tcp"
@@ -776,9 +777,9 @@ object VpnLinkParser {
     val json = runCatching { JSONObject(jsonStr) }.getOrNull() ?: return null
 
     val address = json.optString("add").trim()
-    val port = json.optInt("port", json.optString("port").toIntOrNull() ?: 0)
+    val port = parsePortValue(json.opt("port"))
     val uuid = json.optString("id").trim()
-    if (address.isEmpty() || port <= 0 || uuid.isEmpty()) return null
+    if (address.isEmpty() || port !in 1..65535 || uuid.isEmpty()) return null
 
     val remarks = json.optString("ps").trim().ifBlank { "VMess · $address:$port" }
     val alterId = json.optInt("aid", json.optString("aid").toIntOrNull() ?: 0)
@@ -819,20 +820,30 @@ object VpnLinkParser {
     )
   }
 
+  private fun parsePortValue(raw: Any?): Int =
+    when (raw) {
+      is Number -> raw.toInt()
+      is String -> raw.trim().toIntOrNull() ?: 0
+      else -> 0
+    }
+
   private fun parseHostPort(hostPort: String): Pair<String, Int>? {
-    return if (hostPort.startsWith("[")) {
-      val closeBracket = hostPort.indexOf(']')
+    val cleanHostPort = hostPort.substringBefore('/').trim()
+    return if (cleanHostPort.startsWith("[")) {
+      val closeBracket = cleanHostPort.indexOf(']')
       if (closeBracket <= 1) return null
-      val host = hostPort.substring(1, closeBracket)
-      val portPart = hostPort.substring(closeBracket + 1)
+      val host = cleanHostPort.substring(1, closeBracket).trim()
+      val portPart = cleanHostPort.substring(closeBracket + 1)
       if (!portPart.startsWith(":")) return null
-      val port = portPart.substring(1).toIntOrNull() ?: return null
+      val port = portPart.substring(1).trim().toIntOrNull() ?: return null
+      if (port !in 1..65535) return null
       host to port
     } else {
-      val colon = hostPort.lastIndexOf(':')
+      val colon = cleanHostPort.lastIndexOf(':')
       if (colon <= 0) return null
-      val host = hostPort.substring(0, colon)
-      val port = hostPort.substring(colon + 1).toIntOrNull() ?: return null
+      val host = cleanHostPort.substring(0, colon).trim()
+      val port = cleanHostPort.substring(colon + 1).trim().toIntOrNull() ?: return null
+      if (port !in 1..65535) return null
       host to port
     }
   }

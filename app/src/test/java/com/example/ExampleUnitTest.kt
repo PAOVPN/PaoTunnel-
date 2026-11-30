@@ -498,4 +498,33 @@ class ExampleUnitTest {
     assertTrue(expiredStatus.isExpiringSoon)
     assertTrue(expiredStatus.isExpired)
   }
+
+  @Test
+  fun customPorts_acceptAllValidPortsAcrossVlessSshAndWebsocketPayloads() {
+    val portsToTest = listOf(1, 22, 80, 443, 2052, 2086, 8080, 8880, 12345, 65535)
+    for (port in portsToTest) {
+      // VLESS WebSocket link (including trailing slash before query, common in X-UI/3X-UI exports)
+      val vlessUri =
+        "vless://11111111-2222-3333-4444-555555555555@104.18.10.20:$port/?encryption=none&security=none&type=ws&host=cdn.example.com&path=%2Fws#Node-$port"
+      val parsedVless = com.example.vpn.parser.VpnLinkParser.parseUri(vlessUri, isCustom = true)
+      assertEquals(port, parsedVless?.port)
+      assertEquals("ws", parsedVless?.network)
+
+      // SSH direct / WebSocket link + Payload [host_port] expansion
+      val sshUri = "ssh://user1:pass1@157.85.103.29:$port#SSH-$port"
+      val parsedSsh = com.example.vpn.parser.VpnLinkParser.parseUri(sshUri, isCustom = true)
+      assertEquals(port, parsedSsh?.port)
+
+      val payload = SshPayloadHelper.formatPayload("CONNECT [host_port] [protocol][crlf][crlf]", "157.85.103.29", port)
+      assertEquals("CONNECT 157.85.103.29:$port HTTP/1.1\r\n\r\n", payload)
+
+      val proxyParsed = com.example.vpn.parser.VpnLinkParser.parseProxyString("104.16.0.1:$port")
+      assertEquals("104.16.0.1" to port, proxyParsed)
+    }
+
+    // Out-of-range ports must still be rejected cleanly
+    assertEquals(null, com.example.vpn.parser.VpnLinkParser.parseUri("vless://11111111-2222-3333-4444-555555555555@104.18.10.20:0?type=ws"))
+    assertEquals(null, com.example.vpn.parser.VpnLinkParser.parseUri("vless://11111111-2222-3333-4444-555555555555@104.18.10.20:65536?type=ws"))
+    assertEquals(null, com.example.vpn.parser.VpnLinkParser.parseProxyString("104.16.0.1:65536"))
+  }
 }
