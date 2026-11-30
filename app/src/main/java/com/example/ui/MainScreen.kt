@@ -189,6 +189,9 @@ fun MainScreen(
   onSubmitAdminPassword: (String) -> Unit = {},
   onDismissAdminPasswordDialog: () -> Unit = {},
   onLockAdminMode: () -> Unit = {},
+  onOpenDebugLogs: () -> Unit = {},
+  onCloseDebugLogs: () -> Unit = {},
+  onClearDebugLogs: () -> Unit = {},
 ) {
   val context = LocalContext.current
   val snackbarHostState = remember { SnackbarHostState() }
@@ -270,6 +273,10 @@ fun MainScreen(
         onOpenSettings = {
           coroutineScope.launch { drawerState.close() }
           onOpenSettings()
+        },
+        onOpenDebugLogs = {
+          coroutineScope.launch { drawerState.close() }
+          onOpenDebugLogs()
         },
         onCheckUpdates = {
           coroutineScope.launch { drawerState.close() }
@@ -392,19 +399,6 @@ fun MainScreen(
           VipExpirationBadge(
             expiresAtEpochMs = vipExpiryEpochMs,
             modifier = Modifier.padding(top = 10.dp),
-          )
-        }
-
-        // Error or preview core info pill
-        AnimatedVisibility(
-          visible = !runtime.errorMessage.isNullOrBlank(),
-          enter = fadeIn(),
-          exit = fadeOut(),
-        ) {
-          ErrorInfoBanner(
-            message = runtime.errorMessage.orEmpty(),
-            onDismiss = onDismissMessage,
-            modifier = Modifier.padding(top = 12.dp),
           )
         }
 
@@ -777,6 +771,7 @@ fun MainScreen(
       onSelectDnsPreset = onSelectDnsPreset,
       onVersionTap = onAdminSecretTap,
       onLockAdminMode = onLockAdminMode,
+      onOpenDebugLogs = onOpenDebugLogs,
       onDismiss = onCloseSettings,
     )
   }
@@ -786,6 +781,18 @@ fun MainScreen(
       errorMessage = uiState.adminPasswordError,
       onSubmit = onSubmitAdminPassword,
       onDismiss = onDismissAdminPasswordDialog,
+    )
+  }
+
+  if (uiState.isAdminMode && uiState.showDebugLogsDialog) {
+    DebugLogsDialog(
+      logs = uiState.debugLogs,
+      onCopyLogs = { logText ->
+        copyToClipboard(context, logText)
+        onShowMessage("Copied developer logs")
+      },
+      onClearLogs = onClearDebugLogs,
+      onDismiss = onCloseDebugLogs,
     )
   }
 }
@@ -1745,6 +1752,15 @@ private fun ConnectionStatusSummary(
           overflow = TextOverflow.Ellipsis,
         )
       }
+    } else if (connectionState == VpnConnectionState.ERROR) {
+      Text(
+        text = "Please check your network and try again",
+        style = MaterialTheme.typography.bodyMedium,
+        color = TextSecondary,
+        textAlign = TextAlign.Center,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+      )
     } else {
       Text(
         text =
@@ -1851,39 +1867,6 @@ private fun TelemetryCard(
         color = TextSecondary,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
-      )
-    }
-  }
-}
-
-@Composable
-private fun ErrorInfoBanner(
-  message: String,
-  onDismiss: () -> Unit,
-  modifier: Modifier = Modifier,
-) {
-  Surface(
-    shape = RoundedCornerShape(14.dp),
-    color = CoralDisconnect.copy(alpha = 0.12f),
-    border = BorderStroke(1.dp, CoralDisconnect.copy(alpha = 0.4f)),
-    modifier = modifier.fillMaxWidth().clickable(onClick = onDismiss),
-  ) {
-    Row(
-      modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      Icon(
-        imageVector = Icons.Rounded.WarningAmber,
-        contentDescription = null,
-        tint = CoralDisconnect,
-        modifier = Modifier.size(18.dp),
-      )
-      Spacer(modifier = Modifier.width(10.dp))
-      Text(
-        text = message,
-        style = MaterialTheme.typography.bodyMedium,
-        color = TextPrimary,
-        modifier = Modifier.weight(1f),
       )
     }
   }

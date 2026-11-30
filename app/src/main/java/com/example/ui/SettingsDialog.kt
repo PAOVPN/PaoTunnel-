@@ -60,6 +60,7 @@ fun SettingsDialog(
   onSelectDnsPreset: (VpnDnsPreset) -> Unit,
   onVersionTap: () -> Unit,
   onLockAdminMode: () -> Unit,
+  onOpenDebugLogs: () -> Unit,
   onDismiss: () -> Unit,
 ) {
   AlertDialog(
@@ -254,6 +255,12 @@ fun SettingsDialog(
                 style = MaterialTheme.typography.labelSmall,
                 color = AmberConnecting,
               )
+              TextButton(
+                onClick = onOpenDebugLogs,
+                modifier = Modifier.testTag("settings_debug_logs_button"),
+              ) {
+                Text("View Developer Logs", color = CyanPulse)
+              }
             }
             if (deviceId.isNotBlank()) {
               Text(

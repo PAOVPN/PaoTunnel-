@@ -148,6 +148,9 @@ class MainActivity : ComponentActivity() {
           onSubmitAdminPassword = { password -> viewModel.submitAdminPassword(password) },
           onDismissAdminPasswordDialog = { viewModel.dismissAdminPasswordDialog() },
           onLockAdminMode = { viewModel.lockAdminMode() },
+          onOpenDebugLogs = { viewModel.openDebugLogsDialog() },
+          onCloseDebugLogs = { viewModel.closeDebugLogsDialog() },
+          onClearDebugLogs = { viewModel.clearDebugLogs() },
         )
       }
     }

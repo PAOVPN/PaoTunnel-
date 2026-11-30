@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.IosShare
@@ -79,6 +80,7 @@ fun PaoNavigationDrawerSheet(
   isAdminMode: Boolean,
   onLogoOrVersionTap: () -> Unit,
   onLockAdminMode: () -> Unit,
+  onOpenDebugLogs: () -> Unit,
   onImportVipConfig: () -> Unit,
   onExportVipConfig: () -> Unit,
   onShowDeviceId: () -> Unit,
@@ -209,6 +211,13 @@ fun PaoNavigationDrawerSheet(
         onClick = onShowDeviceId,
       )
       if (isAdminMode) {
+        DrawerMenuItem(
+          label = "Developer Logs",
+          icon = Icons.Rounded.BugReport,
+          tint = AmberConnecting,
+          testTag = "drawer_debug_logs_item",
+          onClick = onOpenDebugLogs,
+        )
         DrawerMenuItem(
           label = "Lock Admin Mode",
           icon = Icons.Rounded.Lock,

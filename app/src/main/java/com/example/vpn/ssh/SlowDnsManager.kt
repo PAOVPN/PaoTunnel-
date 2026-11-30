@@ -3,6 +3,7 @@ package com.example.vpn.ssh
 import android.content.Context
 import com.example.vpn.model.VpnServer
 import com.example.vpn.parser.VpnLinkParser
+import com.example.vpn.service.VpnDebugLogStore
 import java.io.BufferedReader
 import java.io.File
 import java.io.IOException
@@ -17,15 +18,54 @@ object SlowDnsManager {
   const val LOCAL_LISTEN_HOST = "127.0.0.1"
   const val LOCAL_LISTEN_PORT = 7000
 
+  private val schemePrefixRegex =
+    Regex("^(udp|tcp|https?|tls|dot|dns)(://|/+)", RegexOption.IGNORE_CASE)
   private val processRef = AtomicReference<Process?>(null)
   private val outputTail = StringBuilder()
 
   val isRunning: Boolean
     get() = processRef.get()?.isAlive == true
 
+  fun formatUdpEndpoint(rawDns: String): String {
+    var cleaned = rawDns.trim()
+    cleaned = schemePrefixRegex.replace(cleaned, "")
+    cleaned = cleaned.substringBefore('/').substringBefore('?').trim()
+    if (cleaned.isEmpty()) {
+      return "8.8.8.8:53"
+    }
+
+    // Bracketed IPv6 literal, e.g. [2001:4860:4860::8888] or [2001:4860:4860::8888]:53
+    if (cleaned.startsWith("[")) {
+      val closeBracket = cleaned.indexOf(']')
+      if (closeBracket > 1) {
+        val ipv6Host = cleaned.substring(0, closeBracket + 1)
+        val suffix = cleaned.substring(closeBracket + 1)
+        val parsedPort =
+          if (suffix.startsWith(":")) suffix.substring(1).trim().toIntOrNull() else null
+        val port = if (parsedPort != null && parsedPort in 1..65535) parsedPort else 53
+        return "$ipv6Host:$port"
+      }
+    }
+
+    // Unbracketed IPv6 address (2+ colons)
+    if (cleaned.count { it == ':' } >= 2) {
+      return "[$cleaned]:53"
+    }
+
+    // Hostname or IPv4 with optional :port
+    val colonIdx = cleaned.indexOf(':')
+    if (colonIdx > 0) {
+      val host = cleaned.substring(0, colonIdx).trim().ifBlank { "8.8.8.8" }
+      val parsedPort = cleaned.substring(colonIdx + 1).trim().toIntOrNull()
+      val port = if (parsedPort != null && parsedPort in 1..65535) parsedPort else 53
+      return "$host:$port"
+    }
+
+    return "$cleaned:53"
+  }
+
   fun buildCommand(binaryPath: String, server: VpnServer): List<String> {
-    val rawDnsIp = server.slowDnsServerIp.trim().ifBlank { "8.8.8.8" }
-    val udpEndpoint = if (rawDnsIp.contains(":")) rawDnsIp else "$rawDnsIp:53"
+    val udpEndpoint = formatUdpEndpoint(server.slowDnsServerIp)
     val pubkey = server.slowDnsPublicKey.trim()
     val nsDomain = VpnLinkParser.sanitizeSlowDnsNameserver(server.slowDnsNameserver)
     return listOf(
@@ -60,6 +100,10 @@ object SlowDnsManager {
       }
 
       val command = buildCommand(binaryFile.absolutePath, server)
+      VpnDebugLogStore.append(
+        "SlowDNS",
+        "Starting DNSTT resolver: -udp ${command[2]} ns=${command[5]} listen=${command[6]}",
+      )
       synchronized(outputTail) { outputTail.clear() }
 
       val process =
@@ -76,6 +120,7 @@ object SlowDnsManager {
                 var line: String?
                 while (reader.readLine().also { line = it } != null) {
                   val text = line.orEmpty()
+                  VpnDebugLogStore.append("SlowDNS", text)
                   synchronized(outputTail) {
                     if (outputTail.length > 2048) {
                       outputTail.delete(0, outputTail.length - 1024)

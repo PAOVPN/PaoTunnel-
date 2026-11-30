@@ -527,4 +527,34 @@ class ExampleUnitTest {
     assertEquals(null, com.example.vpn.parser.VpnLinkParser.parseUri("vless://11111111-2222-3333-4444-555555555555@104.18.10.20:65536?type=ws"))
     assertEquals(null, com.example.vpn.parser.VpnLinkParser.parseProxyString("104.16.0.1:65536"))
   }
+
+  @Test
+  fun slowDnsManager_normalizesUdpDnsAddressesAndStripsMalformedSchemes() {
+    assertEquals("dns.google:53", com.example.vpn.ssh.SlowDnsManager.formatUdpEndpoint("udp///dns.google/dns-query"))
+    assertEquals("dns.google:53", com.example.vpn.ssh.SlowDnsManager.formatUdpEndpoint("udp://dns.google/dns-query"))
+    assertEquals("dns.google:53", com.example.vpn.ssh.SlowDnsManager.formatUdpEndpoint("https://dns.google/dns-query"))
+    assertEquals("dns.google:53", com.example.vpn.ssh.SlowDnsManager.formatUdpEndpoint("dns.google"))
+    assertEquals("8.8.8.8:53", com.example.vpn.ssh.SlowDnsManager.formatUdpEndpoint("8.8.8.8"))
+    assertEquals("1.1.1.1:53", com.example.vpn.ssh.SlowDnsManager.formatUdpEndpoint("1.1.1.1:53"))
+    assertEquals("8.8.8.8:5353", com.example.vpn.ssh.SlowDnsManager.formatUdpEndpoint("8.8.8.8:5353"))
+    assertEquals("8.8.8.8:53", com.example.vpn.ssh.SlowDnsManager.formatUdpEndpoint("   "))
+    assertEquals("[2001:4860:4860::8888]:53", com.example.vpn.ssh.SlowDnsManager.formatUdpEndpoint("2001:4860:4860::8888"))
+    assertEquals("[2001:4860:4860::8888]:5353", com.example.vpn.ssh.SlowDnsManager.formatUdpEndpoint("[2001:4860:4860::8888]:5353"))
+  }
+
+  @Test
+  fun vpnDebugLogStore_recordsAndClearsSessionLogs() {
+    com.example.vpn.service.VpnDebugLogStore.clear()
+    assertTrue(com.example.vpn.service.VpnDebugLogStore.logs.value.isEmpty())
+
+    com.example.vpn.service.VpnDebugLogStore.append("SlowDNS", "Starting DNSTT resolver")
+    com.example.vpn.service.VpnDebugLogStore.append("ERROR", "Connection reset")
+    val entries = com.example.vpn.service.VpnDebugLogStore.logs.value
+    assertEquals(2, entries.size)
+    assertTrue(entries[0].contains("[SlowDNS] Starting DNSTT resolver"))
+    assertTrue(entries[1].contains("[ERROR] Connection reset"))
+
+    com.example.vpn.service.VpnDebugLogStore.clear()
+    assertTrue(com.example.vpn.service.VpnDebugLogStore.logs.value.isEmpty())
+  }
 }

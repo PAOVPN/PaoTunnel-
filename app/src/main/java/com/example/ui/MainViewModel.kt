@@ -18,6 +18,7 @@ import com.example.vpn.security.DeviceIdManager
 import com.example.vpn.security.SecretTapTracker
 import com.example.vpn.security.SecurityGuard
 import com.example.vpn.security.SecurityThreat
+import com.example.vpn.service.VpnDebugLogStore
 import com.example.vpn.service.VpnStateHolder
 import com.example.vpn.service.XrayVpnService
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -59,6 +60,8 @@ data class MainUiState(
   val isAdminMode: Boolean = false,
   val showAdminPasswordDialog: Boolean = false,
   val adminPasswordError: String? = null,
+  val debugLogs: List<String> = emptyList(),
+  val showDebugLogsDialog: Boolean = false,
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -81,6 +84,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val isAdminMode: Boolean = false,
     val showAdminPasswordDialog: Boolean = false,
     val adminPasswordError: String? = null,
+    val showDebugLogsDialog: Boolean = false,
   )
 
   private val transientState = MutableStateFlow(TransientUiState())
@@ -104,14 +108,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val dnsPreset: VpnDnsPreset,
   )
 
+  private val runtimeWithLogsFlow =
+    combine(VpnStateHolder.state, VpnDebugLogStore.logs) { runtime, logs ->
+      runtime to logs
+    }
+
   val uiState: StateFlow<MainUiState> =
     combine(
         repository.allServersFlow,
         repository.selectedServerIdFlow,
         syncMetadataFlow,
-        VpnStateHolder.state,
+        runtimeWithLogsFlow,
         transientState,
-      ) { servers, selectedId, syncMeta, runtime, transient ->
+      ) { servers, selectedId, syncMeta, (runtime, debugLogs), transient ->
         val selected = servers.firstOrNull { it.id == selectedId } ?: servers.firstOrNull()
         MainUiState(
           servers = servers,
@@ -136,6 +145,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
           isAdminMode = transient.isAdminMode,
           showAdminPasswordDialog = transient.showAdminPasswordDialog,
           adminPasswordError = transient.adminPasswordError,
+          debugLogs = debugLogs,
+          showDebugLogsDialog = transient.showDebugLogsDialog,
         )
       }
       .stateIn(
@@ -341,9 +352,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         exportingServer = null,
         showAdminPasswordDialog = false,
         adminPasswordError = null,
+        showDebugLogsDialog = false,
         statusBannerMessage = "Admin Mode locked.",
       )
     }
+  }
+
+  fun openDebugLogsDialog() {
+    if (!transientState.value.isAdminMode) return
+    transientState.update { it.copy(showDebugLogsDialog = true) }
+  }
+
+  fun closeDebugLogsDialog() {
+    transientState.update { it.copy(showDebugLogsDialog = false) }
+  }
+
+  fun clearDebugLogs() {
+    VpnDebugLogStore.clear()
   }
 
   fun selectServer(server: VpnServer, context: Context) {

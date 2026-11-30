@@ -126,6 +126,11 @@ class XrayVpnService : VpnService() {
               error(DeviceIdManager.DEVICE_MISMATCH_ERROR)
             }
 
+            VpnDebugLogStore.append(
+              "VPN",
+              "Connecting ${server.name} (${server.protocol.name}, slowDns=${server.isSlowDns})",
+            )
+
             if (!XrayCoreAdapterImpl.isCoreAvailable) {
               error(
                 "Xray Core (libv2ray.aar) is not bundled in this local preview build. Build the APK via GitHub Actions to include AndroidLibXrayLite."
@@ -183,6 +188,7 @@ class XrayVpnService : VpnService() {
                 events =
                   object : XrayCoreEvents {
                     override fun onCoreStarted() {
+                      VpnDebugLogStore.append("Xray", "Core started for ${server.name}")
                       VpnStateHolder.setConnected(
                         serverId = server.id,
                         serverName = server.name,
@@ -193,10 +199,13 @@ class XrayVpnService : VpnService() {
                     }
 
                     override fun onCoreStopped() {
+                      VpnDebugLogStore.append("Xray", "Core stopped")
                       statsJob?.cancel()
                     }
 
-                    override fun onCoreLog(code: Long, message: String) = Unit
+                    override fun onCoreLog(code: Long, message: String) {
+                      VpnDebugLogStore.append("Xray:$code", message)
+                    }
                   },
               )
 
@@ -217,12 +226,13 @@ class XrayVpnService : VpnService() {
             }
           }
           .onFailure { error ->
+            VpnDebugLogStore.append("ERROR", error.message ?: error.javaClass.simpleName)
             runCatching { vpnInterface?.close() }
             vpnInterface = null
             XrayCoreAdapterImpl.stop()
             SshTunnelManager.stop()
             SlowDnsManager.stop()
-            VpnStateHolder.setDisconnected(error.message ?: "Failed to start VPN tunnel.")
+            VpnStateHolder.setDisconnected("Connection Failed")
             stopForegroundCompat()
             stopSelf()
           }
