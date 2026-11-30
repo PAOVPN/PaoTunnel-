@@ -26,6 +26,22 @@ object SlowDnsManager {
   val isRunning: Boolean
     get() = processRef.get()?.isAlive == true
 
+  data class DnsResolverTarget(
+    val flag: String,
+    val endpoint: String,
+  )
+
+  fun resolveDnsTarget(rawDns: String): DnsResolverTarget {
+    val trimmed = rawDns.trim()
+    if (trimmed.startsWith("https://", ignoreCase = true)) {
+      val dohUrl = "https://" + trimmed.substring("https://".length).trim()
+      if (dohUrl.length > "https://".length) {
+        return DnsResolverTarget(flag = "-doh", endpoint = dohUrl)
+      }
+    }
+    return DnsResolverTarget(flag = "-udp", endpoint = formatUdpEndpoint(trimmed))
+  }
+
   fun formatUdpEndpoint(rawDns: String): String {
     var cleaned = rawDns.trim()
     cleaned = schemePrefixRegex.replace(cleaned, "")
@@ -65,13 +81,13 @@ object SlowDnsManager {
   }
 
   fun buildCommand(binaryPath: String, server: VpnServer): List<String> {
-    val udpEndpoint = formatUdpEndpoint(server.slowDnsServerIp)
+    val resolverTarget = resolveDnsTarget(server.slowDnsServerIp)
     val pubkey = server.slowDnsPublicKey.trim()
     val nsDomain = VpnLinkParser.sanitizeSlowDnsNameserver(server.slowDnsNameserver)
     return listOf(
       binaryPath,
-      "-udp",
-      udpEndpoint,
+      resolverTarget.flag,
+      resolverTarget.endpoint,
       "-pubkey",
       pubkey,
       nsDomain,
@@ -102,7 +118,7 @@ object SlowDnsManager {
       val command = buildCommand(binaryFile.absolutePath, server)
       VpnDebugLogStore.append(
         "SlowDNS",
-        "Starting DNSTT resolver: -udp ${command[2]} ns=${command[5]} listen=${command[6]}",
+        "Starting DNSTT resolver: ${command[1]} ${command[2]} ns=${command[5]} listen=${command[6]}",
       )
       synchronized(outputTail) { outputTail.clear() }
 

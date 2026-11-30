@@ -529,17 +529,87 @@ class ExampleUnitTest {
   }
 
   @Test
-  fun slowDnsManager_normalizesUdpDnsAddressesAndStripsMalformedSchemes() {
+  fun slowDnsManager_supportsPrivateIpsCustomPortsDohUrlsAndMalformedSchemes() {
+    val pubKey = "a".repeat(64)
+    val baseServer =
+      com.example.vpn.model.VpnServer(
+        id = "sd-custom-dns",
+        name = "Custom SlowDNS",
+        protocol = com.example.vpn.model.VpnProtocol.SSH,
+        address = "127.0.0.1",
+        port = 22,
+        username = "user",
+        password = "pw",
+        sshTunnelMode = com.example.vpn.model.SshTunnelMode.SLOW_DNS,
+        slowDnsNameserver = "ns.example.com",
+        slowDnsPublicKey = pubKey,
+      )
+
+    // Private / local SIM & router IPs get :53 for UDP
+    val localCmd =
+      com.example.vpn.ssh.SlowDnsManager.buildCommand(
+        "/lib/libdnstt.so",
+        baseServer.copy(slowDnsServerIp = "192.168.110.1"),
+      )
+    assertEquals("-udp", localCmd[1])
+    assertEquals("192.168.110.1:53", localCmd[2])
+
+    assertEquals("10.0.0.1:53", com.example.vpn.ssh.SlowDnsManager.formatUdpEndpoint("10.0.0.1"))
+    assertEquals("172.16.5.20:53", com.example.vpn.ssh.SlowDnsManager.formatUdpEndpoint("172.16.5.20"))
     assertEquals("dns.google:53", com.example.vpn.ssh.SlowDnsManager.formatUdpEndpoint("udp///dns.google/dns-query"))
     assertEquals("dns.google:53", com.example.vpn.ssh.SlowDnsManager.formatUdpEndpoint("udp://dns.google/dns-query"))
-    assertEquals("dns.google:53", com.example.vpn.ssh.SlowDnsManager.formatUdpEndpoint("https://dns.google/dns-query"))
-    assertEquals("dns.google:53", com.example.vpn.ssh.SlowDnsManager.formatUdpEndpoint("dns.google"))
     assertEquals("8.8.8.8:53", com.example.vpn.ssh.SlowDnsManager.formatUdpEndpoint("8.8.8.8"))
     assertEquals("1.1.1.1:53", com.example.vpn.ssh.SlowDnsManager.formatUdpEndpoint("1.1.1.1:53"))
-    assertEquals("8.8.8.8:5353", com.example.vpn.ssh.SlowDnsManager.formatUdpEndpoint("8.8.8.8:5353"))
     assertEquals("8.8.8.8:53", com.example.vpn.ssh.SlowDnsManager.formatUdpEndpoint("   "))
     assertEquals("[2001:4860:4860::8888]:53", com.example.vpn.ssh.SlowDnsManager.formatUdpEndpoint("2001:4860:4860::8888"))
     assertEquals("[2001:4860:4860::8888]:5353", com.example.vpn.ssh.SlowDnsManager.formatUdpEndpoint("[2001:4860:4860::8888]:5353"))
+
+    // Custom IP:Port preserves exact custom port
+    val customPortCmd =
+      com.example.vpn.ssh.SlowDnsManager.buildCommand(
+        "/lib/libdnstt.so",
+        baseServer.copy(slowDnsServerIp = "208.67.222.222:443"),
+      )
+    assertEquals("-udp", customPortCmd[1])
+    assertEquals("208.67.222.222:443", customPortCmd[2])
+
+    val localCustomPortCmd =
+      com.example.vpn.ssh.SlowDnsManager.buildCommand(
+        "/lib/libdnstt.so",
+        baseServer.copy(slowDnsServerIp = "192.168.110.1:5353"),
+      )
+    assertEquals("-udp", localCustomPortCmd[1])
+    assertEquals("192.168.110.1:5353", localCustomPortCmd[2])
+
+    // DoH URL uses -doh without appending :53
+    val dohCmd =
+      com.example.vpn.ssh.SlowDnsManager.buildCommand(
+        "/lib/libdnstt.so",
+        baseServer.copy(slowDnsServerIp = "https://dns.google/dns-query"),
+      )
+    assertEquals("-doh", dohCmd[1])
+    assertEquals("https://dns.google/dns-query", dohCmd[2])
+  }
+
+  @Test
+  fun systemDnsDetector_prefersIpv4IncludingPrivateLocalIps() {
+    val ipv6Dns = java.net.InetAddress.getByName("2001:4860:4860::8888")
+    val localIpv4Dns = java.net.InetAddress.getByName("192.168.110.1")
+    val carrierIpv4Dns = java.net.InetAddress.getByName("10.12.34.56")
+
+    assertEquals(
+      "192.168.110.1",
+      com.example.vpn.ssh.SystemDnsDetector.selectPreferredDnsIp(listOf(ipv6Dns, localIpv4Dns)),
+    )
+    assertEquals(
+      "10.12.34.56",
+      com.example.vpn.ssh.SystemDnsDetector.selectPreferredDnsIp(listOf(carrierIpv4Dns)),
+    )
+    assertEquals(
+      "2001:4860:4860:0:0:0:0:8888",
+      com.example.vpn.ssh.SystemDnsDetector.selectPreferredDnsIp(listOf(ipv6Dns)),
+    )
+    assertEquals(null, com.example.vpn.ssh.SystemDnsDetector.selectPreferredDnsIp(emptyList()))
   }
 
   @Test

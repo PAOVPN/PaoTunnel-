@@ -74,6 +74,7 @@ import com.example.vpn.model.SshTunnelMode
 import com.example.vpn.model.VpnProtocol
 import com.example.vpn.model.VpnServer
 import com.example.vpn.parser.VpnLinkParser
+import com.example.vpn.ssh.SystemDnsDetector
 import java.nio.charset.StandardCharsets
 
 private enum class AddServerTab {
@@ -159,6 +160,8 @@ fun AddServerDialog(
     remember(safeEditingServer?.id) { mutableStateOf(if (isEditingSsh) safeEditingServer?.slowDnsNameserver.orEmpty() else "") }
   var slowDnsPublicKey by
     remember(safeEditingServer?.id) { mutableStateOf(if (isEditingSsh) safeEditingServer?.slowDnsPublicKey.orEmpty() else "") }
+  var autoDnsFeedback by remember(safeEditingServer?.id) { mutableStateOf<String?>(null) }
+  var autoDnsError by remember(safeEditingServer?.id) { mutableStateOf(false) }
 
   val isSlowDns = sshTunnelMode == SshTunnelMode.SLOW_DNS
   val parsedSshPort = sshPortText.trim().toIntOrNull()
@@ -416,30 +419,80 @@ fun AddServerDialog(
               if (isSlowDns) {
                 OutlinedTextField(
                   value = slowDnsServerIp,
-                  onValueChange = { slowDnsServerIp = it },
-                  label = { Text("DNS Server IP") },
-                  placeholder = { Text("8.8.8.8 or 1.1.1.1", color = TextMuted) },
+                  onValueChange = {
+                    slowDnsServerIp = it
+                    autoDnsFeedback = null
+                    autoDnsError = false
+                  },
+                  label = { Text("DNS Server IP / DoH") },
+                  placeholder = { Text("8.8.8.8, 192.168.110.1:53, or https://...", color = TextMuted) },
+                  supportingText = {
+                    Text(
+                      text =
+                        autoDnsFeedback
+                          ?: "Supports local/SIM IP, IP:Port, or DoH (https://...)",
+                      color =
+                        when {
+                          autoDnsError -> AmberConnecting
+                          autoDnsFeedback != null -> EmeraldShield
+                          else -> TextMuted
+                        },
+                      style = MaterialTheme.typography.labelSmall,
+                    )
+                  },
                   singleLine = true,
                   colors = fieldColors,
                   modifier = Modifier.fillMaxWidth().testTag("slowdns_ip_input"),
                 )
 
-                Row(
+                Column(
                   modifier = Modifier.fillMaxWidth(),
-                  horizontalArrangement = Arrangement.spacedBy(8.dp),
-                  verticalAlignment = Alignment.CenterVertically,
+                  verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                   Text(
                     text = "Quick DNS:",
                     style = MaterialTheme.typography.labelSmall,
                     color = TextMuted,
                   )
-                  listOf("8.8.8.8", "1.1.1.1", "9.9.9.9").forEach { preset ->
+                  Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                  ) {
                     MiniChip(
-                      text = preset,
-                      highlighted = slowDnsServerIp.trim() == preset,
-                      onClick = { slowDnsServerIp = preset },
+                      text = "System / Auto DNS",
+                      highlighted = autoDnsFeedback != null && !autoDnsError,
+                      accentColor = CyanPulse,
+                      onClick = {
+                        val detected = SystemDnsDetector.detectSystemDns(context)
+                        if (!detected.dnsIp.isNullOrBlank()) {
+                          slowDnsServerIp = detected.dnsIp
+                          autoDnsError = false
+                          autoDnsFeedback =
+                            if (detected.transportLabel.isNotBlank()) {
+                              "Detected ${detected.transportLabel} DNS: ${detected.dnsIp}"
+                            } else {
+                              "Detected System DNS: ${detected.dnsIp}"
+                            }
+                        } else {
+                          autoDnsError = true
+                          autoDnsFeedback = "No active SIM or Wi-Fi DNS detected."
+                        }
+                      },
+                      modifier = Modifier.testTag("quick_dns_auto_button"),
                     )
+                    listOf("8.8.8.8", "1.1.1.1", "9.9.9.9").forEach { preset ->
+                      MiniChip(
+                        text = preset,
+                        highlighted = slowDnsServerIp.trim() == preset,
+                        onClick = {
+                          slowDnsServerIp = preset
+                          autoDnsFeedback = null
+                          autoDnsError = false
+                        },
+                        modifier = Modifier.testTag("quick_dns_chip_$preset"),
+                      )
+                    }
                   }
                 }
 
@@ -679,22 +732,23 @@ private fun MiniChip(
   highlighted: Boolean,
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
+  accentColor: androidx.compose.ui.graphics.Color = AmberConnecting,
 ) {
   Surface(
     shape = RoundedCornerShape(8.dp),
-    color = if (highlighted) AmberConnecting.copy(alpha = 0.18f) else DeepNavySurface,
+    color = if (highlighted) accentColor.copy(alpha = 0.18f) else DeepNavySurface,
     border =
       BorderStroke(
         1.dp,
-        if (highlighted) AmberConnecting.copy(alpha = 0.6f) else SlateOutline,
+        if (highlighted) accentColor.copy(alpha = 0.6f) else SlateOutline,
       ),
     modifier = modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick),
   ) {
     Text(
       text = text,
       style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
-      color = if (highlighted) AmberConnecting else TextSecondary,
-      modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+      color = if (highlighted) accentColor else TextSecondary,
+      modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
     )
   }
 }
