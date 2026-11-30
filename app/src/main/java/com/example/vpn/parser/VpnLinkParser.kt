@@ -6,6 +6,7 @@ import com.example.vpn.model.RemoteSyncResult
 import com.example.vpn.model.SshTunnelMode
 import com.example.vpn.model.VpnProtocol
 import com.example.vpn.model.VpnServer
+import com.example.vpn.security.DeviceIdManager
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
@@ -517,12 +518,24 @@ object VpnLinkParser {
     return "ssh://$userPart:$passPart@$hostPart:${server.port}$querySuffix$remarkSuffix"
   }
 
-  fun toShareUri(server: VpnServer, locked: Boolean = false): String {
-    if (server.isLocked || locked) {
-      return if (server.isLocked && ConfigCrypto.isLockedUri(server.rawUri)) {
+  fun toShareUri(
+    server: VpnServer,
+    locked: Boolean = false,
+    lockedDeviceId: String = server.lockedDeviceId,
+  ): String {
+    val cleanDeviceId = DeviceIdManager.normalizeHardwareId(lockedDeviceId)
+    val shouldLock = server.isLocked || locked || cleanDeviceId.isNotEmpty()
+    if (shouldLock) {
+      return if (
+        server.isLocked &&
+          ConfigCrypto.isLockedUri(server.rawUri) &&
+          cleanDeviceId == DeviceIdManager.normalizeHardwareId(server.lockedDeviceId)
+      ) {
         server.rawUri.trim()
       } else {
-        ConfigCrypto.encryptServerToLink(server)
+        ConfigCrypto.encryptServerToLink(
+          server.copy(lockedDeviceId = cleanDeviceId, isLocked = true)
+        )
       }
     }
     return when (server.protocol) {
@@ -934,6 +947,7 @@ object VpnLinkParser {
           put("slowDnsPublicKey", s.slowDnsPublicKey)
           put("rawUri", if (s.isLocked && !ConfigCrypto.isLockedUri(s.rawUri)) "" else s.rawUri)
           put("country", s.country)
+          if (s.lockedDeviceId.isNotBlank()) put("lockedDeviceId", s.lockedDeviceId)
           put("isCustom", s.isCustom)
           put("isLocked", s.isLocked)
           if (s.latencyMs != null) put("latencyMs", s.latencyMs)
@@ -995,6 +1009,7 @@ object VpnLinkParser {
                 slowDnsPublicKey = o.optString("slowDnsPublicKey", ""),
                 rawUri = if (locked && !ConfigCrypto.isLockedUri(storedRawUri)) "" else storedRawUri,
                 country = o.optString("country", ""),
+                lockedDeviceId = DeviceIdManager.normalizeHardwareId(o.optString("lockedDeviceId", "")),
                 isCustom = o.optBoolean("isCustom", false),
                 isLocked = locked,
                 latencyMs = if (o.has("latencyMs")) o.optLong("latencyMs") else null,

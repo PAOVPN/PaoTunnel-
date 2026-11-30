@@ -8,6 +8,7 @@ import java.io.PushbackInputStream
 import java.nio.charset.StandardCharsets
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -346,5 +347,57 @@ class ExampleUnitTest {
     assertEquals("Singapore SSH", parsedList[1].name)
     assertEquals("🇸🇬", parsedList[1].resolvedFlagEmoji)
     assertTrue(parsedList[1].isLocked)
+  }
+
+  @Test
+  fun deviceIdManager_formatsConsistentPaoIdNormalizesAndVerifiesAuthorization() {
+    val id1 = com.example.vpn.security.DeviceIdManager.formatDeviceIdFromSeed("abc123device")
+    val id2 = com.example.vpn.security.DeviceIdManager.formatDeviceIdFromSeed("abc123device")
+    val otherId = com.example.vpn.security.DeviceIdManager.formatDeviceIdFromSeed("different999")
+
+    assertEquals(id1, id2)
+    assertTrue(id1.matches(Regex("^PAO-[0-9A-F]{4}-[0-9A-F]{4}$")))
+    assertTrue(id1 != otherId)
+
+    val rawCode = id1.removePrefix("PAO-").replace("-", "").lowercase()
+    assertEquals(id1, com.example.vpn.security.DeviceIdManager.normalizeHardwareId("pao-$rawCode"))
+    assertEquals(id1, com.example.vpn.security.DeviceIdManager.normalizeHardwareId(rawCode))
+    assertEquals("", com.example.vpn.security.DeviceIdManager.normalizeHardwareId("   "))
+
+    assertTrue(com.example.vpn.security.DeviceIdManager.isAuthorizedForDevice("", otherId))
+    assertTrue(com.example.vpn.security.DeviceIdManager.isAuthorizedForDevice(" $id1 ", id1))
+    assertFalse(com.example.vpn.security.DeviceIdManager.isAuthorizedForDevice(id1, otherId))
+  }
+
+  @Test
+  fun configCrypto_encryptsAndDecryptsHardwareIdLockWithoutLeakingIt() {
+    val buyerId = com.example.vpn.security.DeviceIdManager.formatDeviceIdFromSeed("buyer-phone-01")
+    val otherBuyerId = com.example.vpn.security.DeviceIdManager.formatDeviceIdFromSeed("other-phone-02")
+
+    val baseServer =
+      com.example.vpn.model.VpnServer(
+        id = "vip-1",
+        name = "VIP SG Node",
+        protocol = com.example.vpn.model.VpnProtocol.VLESS,
+        address = "104.18.20.30",
+        port = 443,
+        uuid = "11111111-2222-3333-4444-555555555555",
+      )
+
+    val lockedLink =
+      com.example.vpn.parser.VpnLinkParser.toShareUri(
+        server = baseServer,
+        locked = true,
+        lockedDeviceId = buyerId.lowercase(),
+      )
+    assertTrue(lockedLink.startsWith("paolock://"))
+    assertFalse(lockedLink.contains(buyerId))
+    assertFalse(lockedLink.contains("104.18.20.30"))
+
+    val decrypted = com.example.vpn.crypto.ConfigCrypto.decryptLinkToServer(lockedLink, isCustom = true)!!
+    assertTrue(decrypted.isLocked)
+    assertEquals(buyerId, decrypted.lockedDeviceId)
+    assertTrue(com.example.vpn.security.DeviceIdManager.isAuthorizedForDevice(decrypted.lockedDeviceId, buyerId))
+    assertFalse(com.example.vpn.security.DeviceIdManager.isAuthorizedForDevice(decrypted.lockedDeviceId, otherBuyerId))
   }
 }

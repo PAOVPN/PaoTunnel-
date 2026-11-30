@@ -234,7 +234,7 @@ fun AddServerDialog(
         when (activeTab) {
           AddServerTab.V2RAY_LINK -> {
             Text(
-              text = "Paste a vless://, vmess://, ssh://, or locked paolock:// link, or import a .pao config file.",
+              text = "Paste a vless://, vmess://, ssh://, or locked paolock:// link, or import a .pao / .vip config file.",
               style = MaterialTheme.typography.bodyMedium,
               color = TextSecondary,
             )
@@ -267,7 +267,7 @@ fun AddServerDialog(
                 modifier = Modifier.size(18.dp),
               )
               Spacer(modifier = Modifier.width(8.dp))
-              Text("Import Config File (.pao / .txt)", style = MaterialTheme.typography.labelLarge)
+              Text("Import Config File (.pao / .vip / .txt)", style = MaterialTheme.typography.labelLarge)
             }
           }
 

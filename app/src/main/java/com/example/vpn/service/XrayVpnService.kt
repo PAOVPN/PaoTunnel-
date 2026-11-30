@@ -21,6 +21,7 @@ import com.example.vpn.model.VpnProtocol
 import com.example.vpn.model.VpnServer
 import com.example.vpn.parser.VpnLinkParser
 import com.example.vpn.parser.XrayConfigBuilder
+import com.example.vpn.security.DeviceIdManager
 import com.example.vpn.security.SecurityGuard
 import com.example.vpn.ssh.SlowDnsManager
 import com.example.vpn.ssh.SshTunnelManager
@@ -113,6 +114,11 @@ class XrayVpnService : VpnService() {
             val threat = SecurityGuard.inspectDevice(applicationContext)
             if (threat != null) {
               error(threat.message)
+            }
+
+            val currentDeviceId = DeviceIdManager.getDeviceId(applicationContext)
+            if (!DeviceIdManager.isAuthorizedForDevice(server.lockedDeviceId, currentDeviceId)) {
+              error(DeviceIdManager.DEVICE_MISMATCH_ERROR)
             }
 
             if (!XrayCoreAdapterImpl.isCoreAvailable) {

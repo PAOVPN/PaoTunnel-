@@ -12,13 +12,18 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Share
@@ -28,8 +33,11 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -51,6 +59,7 @@ import com.example.ui.theme.CyanPulse
 import com.example.ui.theme.DeepNavySurface
 import com.example.ui.theme.ElevatedSlateCard
 import com.example.ui.theme.EmeraldShield
+import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.ObsidianBg
 import com.example.ui.theme.SlateOutline
 import com.example.ui.theme.TextMuted
@@ -58,6 +67,7 @@ import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.vpn.model.VpnServer
 import com.example.vpn.parser.VpnLinkParser
+import com.example.vpn.security.DeviceIdManager
 import java.nio.charset.StandardCharsets
 
 @Composable
@@ -70,16 +80,35 @@ fun ExportConfigDialog(
 ) {
   val context = LocalContext.current
   var lockConfig by remember(server.id) { mutableStateOf(false) }
+  var hardwareIdInput by remember(server.id) { mutableStateOf("") }
+  val normalizedHardwareId = remember(hardwareIdInput) {
+    DeviceIdManager.normalizeHardwareId(hardwareIdInput)
+  }
+  val hasHardwareIdLock = normalizedHardwareId.isNotEmpty()
+  val effectiveLock = lockConfig || hasHardwareIdLock
+
+  val buildShareContent: () -> String = {
+    VpnLinkParser.toShareUri(
+      server = server,
+      locked = effectiveLock,
+      lockedDeviceId = normalizedHardwareId,
+    )
+  }
 
   val saveFileLauncher =
     rememberLauncherForActivityResult(
       contract = ActivityResultContracts.CreateDocument("application/octet-stream")
     ) { uri: Uri? ->
       if (uri != null) {
-        val content = VpnLinkParser.toShareUri(server, locked = lockConfig)
+        val content = buildShareContent()
         val saved = writeTextToUri(context, uri, content)
         if (saved) {
-          val mode = if (lockConfig) "AES-Encrypted" else "Standard"
+          val mode =
+            when {
+              hasHardwareIdLock -> "VIP Hardware-Locked ($normalizedHardwareId)"
+              effectiveLock -> "AES-Encrypted"
+              else -> "Standard"
+            }
           onShowMessage("Exported $mode config file for ${server.name}")
           onDismiss()
         } else {
@@ -96,9 +125,9 @@ fun ExportConfigDialog(
     title = {
       Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(
-          imageVector = if (lockConfig) Icons.Rounded.Lock else Icons.Rounded.Share,
+          imageVector = if (effectiveLock) Icons.Rounded.Lock else Icons.Rounded.Share,
           contentDescription = null,
-          tint = if (lockConfig) AmberConnecting else CyanPulse,
+          tint = if (effectiveLock) AmberConnecting else CyanPulse,
           modifier = Modifier.size(22.dp),
         )
         Spacer(modifier = Modifier.width(10.dp))
@@ -110,7 +139,10 @@ fun ExportConfigDialog(
     },
     text = {
       Column(
-        modifier = Modifier.fillMaxWidth(),
+        modifier =
+          Modifier.fillMaxWidth()
+            .heightIn(max = 460.dp)
+            .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp),
       ) {
         // Server summary header (never leaks host/IP/credentials)
@@ -130,10 +162,16 @@ fun ExportConfigDialog(
             )
             Spacer(modifier = Modifier.height(2.dp))
             val modeLabel = if (server.isSlowDns) "SlowDNS" else server.protocol.displayName
+            val statusSuffix =
+              when {
+                hasHardwareIdLock -> "VIP Locked ($normalizedHardwareId)"
+                effectiveLock -> "AES-256 Protected"
+                else -> "Standard Config"
+              }
             Text(
-              text = "$modeLabel • ${if (lockConfig) "AES-256 Protected" else "Standard Config"}",
+              text = "$modeLabel • $statusSuffix",
               style = MaterialTheme.typography.labelSmall,
-              color = if (lockConfig) AmberConnecting else TextSecondary,
+              color = if (effectiveLock) AmberConnecting else TextSecondary,
             )
           }
         }
@@ -141,16 +179,20 @@ fun ExportConfigDialog(
         // Lock Config Checkbox Card
         Surface(
           shape = RoundedCornerShape(14.dp),
-          color = if (lockConfig) AmberConnecting.copy(alpha = 0.12f) else DeepNavySurface,
+          color = if (effectiveLock) AmberConnecting.copy(alpha = 0.12f) else DeepNavySurface,
           border =
             BorderStroke(
               1.dp,
-              if (lockConfig) AmberConnecting.copy(alpha = 0.55f) else SlateOutline,
+              if (effectiveLock) AmberConnecting.copy(alpha = 0.55f) else SlateOutline,
             ),
           modifier =
             Modifier.fillMaxWidth()
               .clip(RoundedCornerShape(14.dp))
-              .clickable { lockConfig = !lockConfig }
+              .clickable {
+                if (!hasHardwareIdLock) {
+                  lockConfig = !lockConfig
+                }
+              }
               .testTag("lock_config_row"),
         ) {
           Row(
@@ -158,11 +200,17 @@ fun ExportConfigDialog(
             verticalAlignment = Alignment.CenterVertically,
           ) {
             Checkbox(
-              checked = lockConfig,
-              onCheckedChange = { lockConfig = it },
+              checked = effectiveLock,
+              enabled = !hasHardwareIdLock,
+              onCheckedChange = { checked ->
+                if (!hasHardwareIdLock) {
+                  lockConfig = checked
+                }
+              },
               colors =
                 CheckboxDefaults.colors(
                   checkedColor = AmberConnecting,
+                  disabledCheckedColor = AmberConnecting,
                   uncheckedColor = TextSecondary,
                   checkmarkColor = ObsidianBg,
                 ),
@@ -172,22 +220,22 @@ fun ExportConfigDialog(
             Column(modifier = Modifier.weight(1f)) {
               Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
-                  imageVector = if (lockConfig) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
+                  imageVector = if (effectiveLock) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
                   contentDescription = null,
-                  tint = if (lockConfig) AmberConnecting else TextSecondary,
+                  tint = if (effectiveLock) AmberConnecting else TextSecondary,
                   modifier = Modifier.size(16.dp),
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                   text = "Lock Config (ဖိုင်လော့ခ်ချမည်)",
                   style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                  color = if (lockConfig) AmberConnecting else TextPrimary,
+                  color = if (effectiveLock) AmberConnecting else TextPrimary,
                 )
               }
               Spacer(modifier = Modifier.height(3.dp))
               Text(
                 text =
-                  if (lockConfig) {
+                  if (effectiveLock) {
                     "Encrypts all server details with AES-256 and disables Edit, Copy & Share after import."
                   } else {
                     "Exports an unlocked share link or file that can be viewed and edited."
@@ -199,6 +247,71 @@ fun ExportConfigDialog(
           }
         }
 
+        // Optional Hardware ID Lock Field (For Admin / Seller)
+        OutlinedTextField(
+          value = hardwareIdInput,
+          onValueChange = { next ->
+            hardwareIdInput = next
+            if (next.isNotBlank()) {
+              lockConfig = true
+            }
+          },
+          label = { Text("Lock to Hardware ID (Optional)") },
+          placeholder = {
+            Text(
+              text = "PAO-XXXX-XXXX (blank = any device)",
+              style = MaterialTheme.typography.bodySmall,
+              color = TextMuted,
+            )
+          },
+          leadingIcon = {
+            Icon(
+              imageVector = Icons.Rounded.Fingerprint,
+              contentDescription = null,
+              tint = if (hasHardwareIdLock) CyanPulse else TextSecondary,
+            )
+          },
+          trailingIcon = {
+            if (hardwareIdInput.isNotEmpty()) {
+              IconButton(
+                onClick = { hardwareIdInput = "" },
+                modifier = Modifier.testTag("clear_hardware_id_button"),
+              ) {
+                Icon(
+                  imageVector = Icons.Rounded.Close,
+                  contentDescription = "Clear Hardware ID",
+                  tint = TextSecondary,
+                )
+              }
+            }
+          },
+          supportingText = {
+            Text(
+              text =
+                if (hasHardwareIdLock) {
+                  "Locked to $normalizedHardwareId — only that phone can import or connect."
+                } else {
+                  "Leave blank to allow any phone to import and connect."
+                },
+              style = MaterialTheme.typography.labelSmall,
+              color = if (hasHardwareIdLock) CyanPulse else TextMuted,
+            )
+          },
+          singleLine = true,
+          textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = JetBrainsMonoFamily),
+          colors =
+            OutlinedTextFieldDefaults.colors(
+              focusedBorderColor = CyanPulse,
+              unfocusedBorderColor = if (hasHardwareIdLock) CyanPulse.copy(alpha = 0.6f) else SlateOutline,
+              focusedTextColor = TextPrimary,
+              unfocusedTextColor = TextPrimary,
+              focusedLabelColor = CyanPulse,
+              unfocusedLabelColor = TextSecondary,
+              cursorColor = CyanPulse,
+            ),
+          modifier = Modifier.fillMaxWidth().testTag("export_hardware_id_input"),
+        )
+
         // Export / Share Action Buttons
         Row(
           modifier = Modifier.fillMaxWidth(),
@@ -206,8 +319,8 @@ fun ExportConfigDialog(
         ) {
           OutlinedButton(
             onClick = {
-              val uri = VpnLinkParser.toShareUri(server, locked = lockConfig)
-              onCopyUri(uri, lockConfig)
+              val uri = buildShareContent()
+              onCopyUri(uri, effectiveLock)
               onDismiss()
             },
             border = BorderStroke(1.dp, CyanPulse.copy(alpha = 0.5f)),
@@ -225,13 +338,13 @@ fun ExportConfigDialog(
 
           Button(
             onClick = {
-              val uri = VpnLinkParser.toShareUri(server, locked = lockConfig)
+              val uri = buildShareContent()
               onShareUri(uri, server.name)
               onDismiss()
             },
             colors =
               ButtonDefaults.buttonColors(
-                containerColor = if (lockConfig) AmberConnecting else EmeraldShield,
+                containerColor = if (effectiveLock) AmberConnecting else EmeraldShield,
                 contentColor = ObsidianBg,
               ),
             modifier = Modifier.weight(1f).testTag("export_share_link_button"),
@@ -253,7 +366,8 @@ fun ExportConfigDialog(
                 .replace(Regex("[^A-Za-z0-9._-]"), "_")
                 .trim('_')
                 .ifBlank { "pao_tunnel_config" }
-            saveFileLauncher.launch("$safeName.pao")
+            val ext = if (hasHardwareIdLock) "vip" else "pao"
+            saveFileLauncher.launch("$safeName.$ext")
           },
           border = BorderStroke(1.dp, SlateOutline),
           colors = ButtonDefaults.outlinedButtonColors(contentColor = TextPrimary),
@@ -262,17 +376,22 @@ fun ExportConfigDialog(
           Icon(
             imageVector = Icons.Rounded.FileDownload,
             contentDescription = "Save Config File",
-            tint = if (lockConfig) AmberConnecting else CyanPulse,
+            tint = if (effectiveLock) AmberConnecting else CyanPulse,
             modifier = Modifier.size(18.dp),
           )
           Spacer(modifier = Modifier.width(8.dp))
           Text(
-            text = if (lockConfig) "Export Locked File (.pao)" else "Export File (.pao)",
+            text =
+              when {
+                hasHardwareIdLock -> "Export VIP File (.vip)"
+                effectiveLock -> "Export Locked File (.pao)"
+                else -> "Export File (.pao)"
+              },
             style = MaterialTheme.typography.labelLarge,
           )
         }
 
-        if (lockConfig) {
+        if (effectiveLock) {
           Text(
             text = "Only PAO Tunnel can decrypt and connect using paolock:// files & links.",
             style = MaterialTheme.typography.labelSmall,

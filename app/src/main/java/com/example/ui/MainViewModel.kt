@@ -10,6 +10,7 @@ import com.example.vpn.model.SshTunnelMode
 import com.example.vpn.model.VpnConnectionState
 import com.example.vpn.model.VpnRuntimeState
 import com.example.vpn.model.VpnServer
+import com.example.vpn.security.DeviceIdManager
 import com.example.vpn.security.SecurityGuard
 import com.example.vpn.security.SecurityThreat
 import com.example.vpn.service.VpnStateHolder
@@ -41,6 +42,8 @@ data class MainUiState(
   val remoteNotice: String = "",
   val versionUpdateDialog: VersionUpdateNotice? = null,
   val securityWarning: SecurityThreat? = null,
+  val hardwareLockError: String? = null,
+  val deviceId: String = "",
   val statusBannerMessage: String? = null,
   val showImportDialog: Boolean = false,
   val editingServer: VpnServer? = null,
@@ -50,12 +53,14 @@ data class MainUiState(
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
   private val repository = ServerRepository(application.applicationContext)
+  private val currentDeviceId: String = DeviceIdManager.getDeviceId(application.applicationContext)
 
   private data class TransientUiState(
     val isUpdatingServers: Boolean = false,
     val isPinging: Boolean = false,
     val versionUpdateDialog: VersionUpdateNotice? = null,
     val securityWarning: SecurityThreat? = null,
+    val hardwareLockError: String? = null,
     val statusBannerMessage: String? = null,
     val showImportDialog: Boolean = false,
     val editingServer: VpnServer? = null,
@@ -99,6 +104,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
           remoteNotice = syncMeta.remoteNotice,
           versionUpdateDialog = transient.versionUpdateDialog,
           securityWarning = transient.securityWarning,
+          hardwareLockError = transient.hardwareLockError,
+          deviceId = currentDeviceId,
           statusBannerMessage = transient.statusBannerMessage,
           showImportDialog = transient.showImportDialog,
           editingServer = transient.editingServer,
@@ -108,7 +115,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
       .stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
-        initialValue = MainUiState(runtimeState = VpnStateHolder.state.value),
+        initialValue = MainUiState(runtimeState = VpnStateHolder.state.value, deviceId = currentDeviceId),
       )
 
   private var syncedThisSession = false
@@ -219,6 +226,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     transientState.update { it.copy(securityWarning = null) }
   }
 
+  fun verifyHardwareLockBeforeConnect(server: VpnServer?): Boolean {
+    if (server == null) return true
+    if (DeviceIdManager.isAuthorizedForDevice(server.lockedDeviceId, currentDeviceId)) return true
+    transientState.update {
+      it.copy(
+        hardwareLockError = DeviceIdManager.DEVICE_MISMATCH_ERROR,
+        statusBannerMessage = DeviceIdManager.DEVICE_MISMATCH_ERROR,
+      )
+    }
+    return false
+  }
+
+  fun dismissHardwareLockError() {
+    transientState.update { it.copy(hardwareLockError = null) }
+  }
+
   fun selectServer(server: VpnServer, context: Context) {
     viewModelScope.launch {
       repository.selectServer(server.id)
@@ -227,6 +250,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         currentRuntime.activeServerId != server.id
       ) {
         if (!verifySecurityBeforeConnect(context)) {
+          XrayVpnService.stopVpn(context.applicationContext)
+          return@launch
+        }
+        if (!verifyHardwareLockBeforeConnect(server)) {
           XrayVpnService.stopVpn(context.applicationContext)
           return@launch
         }
@@ -299,8 +326,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
           }
         }
         .onFailure { error ->
+          val msg = error.message ?: "Invalid VLESS, VMess, SSH, or locked link."
+          val isDeviceMismatch = msg == DeviceIdManager.DEVICE_MISMATCH_ERROR
           transientState.update {
-            it.copy(statusBannerMessage = error.message ?: "Invalid VLESS, VMess, SSH, or locked link.")
+            it.copy(
+              showImportDialog = if (isDeviceMismatch) false else it.showImportDialog,
+              hardwareLockError = if (isDeviceMismatch) msg else it.hardwareLockError,
+              statusBannerMessage = msg,
+            )
           }
         }
     }
@@ -376,6 +409,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
       transientState.update {
         it.copy(statusBannerMessage = "Please tap Update Servers or import a server first.")
       }
+      return
+    }
+    if (!verifyHardwareLockBeforeConnect(server)) {
       return
     }
     VpnStateHolder.clearError()

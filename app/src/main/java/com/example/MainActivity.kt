@@ -68,7 +68,9 @@ class MainActivity : ComponentActivity() {
           }
 
         val initiateVpnConnect: () -> Unit = {
-          if (viewModel.verifySecurityBeforeConnect(context)) {
+          if (viewModel.verifySecurityBeforeConnect(context) &&
+            viewModel.verifyHardwareLockBeforeConnect(uiState.selectedServer)
+          ) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
               ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
                 PackageManager.PERMISSION_GRANTED
@@ -119,6 +121,7 @@ class MainActivity : ComponentActivity() {
           onDismissMessage = { viewModel.dismissBannerMessage() },
           onDismissVersionUpdate = { version -> viewModel.dismissVersionUpdateDialog(version) },
           onDismissSecurityWarning = { viewModel.dismissSecurityWarning() },
+          onDismissHardwareLockError = { viewModel.dismissHardwareLockError() },
         )
       }
     }

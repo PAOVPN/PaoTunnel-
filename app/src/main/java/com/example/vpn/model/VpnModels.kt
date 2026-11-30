@@ -58,6 +58,7 @@ data class VpnServer(
   val slowDnsPublicKey: String = "",
   val rawUri: String = "",
   val country: String = "",
+  val lockedDeviceId: String = "",
   val isCustom: Boolean = false,
   val isLocked: Boolean = false,
   val latencyMs: Long? = null,

@@ -16,6 +16,7 @@ import com.example.vpn.model.VpnProtocol
 import com.example.vpn.model.VpnServer
 import com.example.vpn.parser.VpnLinkParser
 import com.example.vpn.parser.XrayConfigBuilder
+import com.example.vpn.security.DeviceIdManager
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.concurrent.TimeUnit
@@ -190,15 +191,24 @@ class ServerRepository(private val context: Context) {
   suspend fun addCustomServer(uri: String): Result<VpnServer> =
     withContext(Dispatchers.IO) {
       runCatching {
+        val currentDeviceId = DeviceIdManager.getDeviceId(context)
         val direct = VpnLinkParser.parseUri(uri, isCustom = true)
         if (direct != null) {
+          if (!DeviceIdManager.isAuthorizedForDevice(direct.lockedDeviceId, currentDeviceId)) {
+            error(DeviceIdManager.DEVICE_MISMATCH_ERROR)
+          }
           saveCustomServer(direct)
           return@runCatching direct
         }
         val batch = VpnLinkParser.parseServersPayload(uri).map { it.copy(isCustom = true) }
         if (batch.isNotEmpty()) {
-          batch.asReversed().forEach { saveCustomServer(it) }
-          return@runCatching batch.first()
+          val authorized =
+            batch.filter { DeviceIdManager.isAuthorizedForDevice(it.lockedDeviceId, currentDeviceId) }
+          if (authorized.isEmpty()) {
+            error(DeviceIdManager.DEVICE_MISMATCH_ERROR)
+          }
+          authorized.asReversed().forEach { saveCustomServer(it) }
+          return@runCatching authorized.first()
         }
         error("Invalid link or file. Please use a valid vless://, vmess://, ssh://, or paolock:// config.")
       }

@@ -4,6 +4,7 @@ import androidx.annotation.VisibleForTesting
 import com.example.vpn.model.SshTunnelMode
 import com.example.vpn.model.VpnProtocol
 import com.example.vpn.model.VpnServer
+import com.example.vpn.security.DeviceIdManager
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -120,6 +121,7 @@ object ConfigCrypto {
         "slowDnsNameserver" to server.slowDnsNameserver,
         "slowDnsPublicKey" to server.slowDnsPublicKey,
         "country" to server.country,
+        "lockedDeviceId" to DeviceIdManager.normalizeHardwareId(server.lockedDeviceId),
       )
     return fields.joinToString("\n") { (k, v) ->
       "$k:${encodeBase64Url(v.toByteArray(StandardCharsets.UTF_8))}"
@@ -200,6 +202,7 @@ object ConfigCrypto {
       slowDnsPublicKey = map["slowDnsPublicKey"].orEmpty(),
       rawUri = rawLockedUri,
       country = map["country"].orEmpty(),
+      lockedDeviceId = DeviceIdManager.normalizeHardwareId(map["lockedDeviceId"].orEmpty()),
       isCustom = isCustom,
       isLocked = true,
     )

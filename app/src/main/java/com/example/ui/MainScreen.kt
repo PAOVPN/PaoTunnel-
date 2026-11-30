@@ -52,6 +52,7 @@ import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.GppBad
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
@@ -166,9 +167,11 @@ fun MainScreen(
   onDismissMessage: () -> Unit,
   onDismissVersionUpdate: (Int) -> Unit = {},
   onDismissSecurityWarning: () -> Unit = {},
+  onDismissHardwareLockError: () -> Unit = {},
 ) {
   val context = LocalContext.current
   val snackbarHostState = remember { SnackbarHostState() }
+  var showDeviceIdDialog by remember { mutableStateOf(false) }
   val runtime = uiState.runtimeState
 
   LaunchedEffect(uiState.statusBannerMessage) {
@@ -282,6 +285,7 @@ fun MainScreen(
             }
           },
           onDeleteCustomServer = onDeleteCustomServer,
+          onOpenDeviceIdDialog = { showDeviceIdDialog = true },
         )
 
         // Error or preview core info pill
@@ -328,7 +332,20 @@ fun MainScreen(
           }
         }
 
-        // 4. Bottom Live Telemetry Strip
+        // 4. Buyer Hardware / Device ID Quick Card with one-tap Copy ID
+        if (uiState.deviceId.isNotBlank()) {
+          DeviceIdQuickCard(
+            deviceId = uiState.deviceId,
+            onCopyId = {
+              copyToClipboard(context, uiState.deviceId)
+              onShowMessage("Copied Device ID: ${uiState.deviceId}")
+            },
+            onOpenDialog = { showDeviceIdDialog = true },
+          )
+          Spacer(modifier = Modifier.height(10.dp))
+        }
+
+        // 5. Bottom Live Telemetry Strip
         TelemetryBottomStrip(
           trafficStats = runtime.trafficStats,
           selectedServer = uiState.selectedServer,
@@ -479,6 +496,162 @@ fun MainScreen(
           modifier = Modifier.testTag("security_warning_ok_button"),
         ) {
           Text("OK", style = MaterialTheme.typography.labelLarge)
+        }
+      },
+    )
+  }
+
+  val hardwareLockError = uiState.hardwareLockError
+  if (hardwareLockError != null) {
+    AlertDialog(
+      onDismissRequest = onDismissHardwareLockError,
+      containerColor = ElevatedSlateCard,
+      titleContentColor = CoralDisconnect,
+      textContentColor = TextPrimary,
+      icon = {
+        Icon(
+          imageVector = Icons.Rounded.Lock,
+          contentDescription = "Device Lock Mismatch",
+          tint = CoralDisconnect,
+          modifier = Modifier.size(30.dp),
+        )
+      },
+      title = {
+        Text(
+          text = "Device Locked Config",
+          style = MaterialTheme.typography.titleLarge,
+          color = CoralDisconnect,
+        )
+      },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          Text(
+            text = hardwareLockError,
+            style = MaterialTheme.typography.bodyLarge,
+            color = TextPrimary,
+            modifier = Modifier.testTag("hardware_lock_error_message"),
+          )
+          if (uiState.deviceId.isNotBlank()) {
+            Surface(
+              shape = RoundedCornerShape(12.dp),
+              color = DeepNavySurface,
+              border = BorderStroke(1.dp, CyanPulse.copy(alpha = 0.4f)),
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+              ) {
+                Column(modifier = Modifier.weight(1f)) {
+                  Text(
+                    text = "YOUR DEVICE ID",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextMuted,
+                  )
+                  Text(
+                    text = uiState.deviceId,
+                    fontFamily = JetBrainsMonoFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp,
+                    color = CyanPulse,
+                  )
+                }
+                TextButton(
+                  onClick = {
+                    copyToClipboard(context, uiState.deviceId)
+                    onShowMessage("Copied Device ID: ${uiState.deviceId}")
+                  },
+                  modifier = Modifier.testTag("hardware_lock_copy_id_button"),
+                ) {
+                  Text("Copy ID", color = CyanPulse)
+                }
+              }
+            }
+          }
+        }
+      },
+      confirmButton = {
+        Button(
+          onClick = onDismissHardwareLockError,
+          colors = ButtonDefaults.buttonColors(containerColor = CoralDisconnect, contentColor = ObsidianBg),
+          modifier = Modifier.testTag("hardware_lock_ok_button"),
+        ) {
+          Text("OK", style = MaterialTheme.typography.labelLarge)
+        }
+      },
+    )
+  }
+
+  if (showDeviceIdDialog && uiState.deviceId.isNotBlank()) {
+    AlertDialog(
+      onDismissRequest = { showDeviceIdDialog = false },
+      containerColor = ElevatedSlateCard,
+      titleContentColor = CyanPulse,
+      textContentColor = TextPrimary,
+      icon = {
+        Icon(
+          imageVector = Icons.Rounded.Fingerprint,
+          contentDescription = "My Device ID",
+          tint = CyanPulse,
+          modifier = Modifier.size(32.dp),
+        )
+      },
+      title = {
+        Text(
+          text = "My Device ID",
+          style = MaterialTheme.typography.titleLarge,
+          color = CyanPulse,
+        )
+      },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+          Text(
+            text = "Share this unique Hardware ID with the seller to receive a VIP config locked for your device.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = TextSecondary,
+          )
+          Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = DeepNavySurface,
+            border = BorderStroke(1.dp, CyanPulse.copy(alpha = 0.45f)),
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Text(
+              text = uiState.deviceId,
+              fontFamily = JetBrainsMonoFamily,
+              fontWeight = FontWeight.Bold,
+              fontSize = 20.sp,
+              letterSpacing = 1.2.sp,
+              color = TextPrimary,
+              textAlign = TextAlign.Center,
+              modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp).testTag("device_id_dialog_value"),
+            )
+          }
+        }
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            copyToClipboard(context, uiState.deviceId)
+            onShowMessage("Copied Device ID: ${uiState.deviceId}")
+            showDeviceIdDialog = false
+          },
+          colors = ButtonDefaults.buttonColors(containerColor = CyanPulse, contentColor = ObsidianBg),
+          modifier = Modifier.testTag("device_id_dialog_copy_button"),
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.ContentCopy,
+            contentDescription = null,
+            modifier = Modifier.size(16.dp),
+          )
+          Spacer(modifier = Modifier.width(6.dp))
+          Text("Copy ID", style = MaterialTheme.typography.labelLarge)
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { showDeviceIdDialog = false }) {
+          Text("Close", color = TextSecondary)
         }
       },
     )
@@ -636,6 +809,7 @@ private fun ServerSelectorDropdown(
   onOpenExportDialog: (VpnServer) -> Unit,
   onCopyServer: (VpnServer) -> Unit,
   onDeleteCustomServer: (String) -> Unit,
+  onOpenDeviceIdDialog: () -> Unit,
 ) {
   var expanded by remember { mutableStateOf(false) }
 
@@ -949,6 +1123,118 @@ private fun ServerSelectorDropdown(
             onOpenImportDialog()
           },
           modifier = Modifier.testTag("import_link_menu_item"),
+        )
+
+        DropdownMenuItem(
+          leadingIcon = {
+            Icon(
+              imageVector = Icons.Rounded.Fingerprint,
+              contentDescription = null,
+              tint = EmeraldShield,
+            )
+          },
+          text = {
+            Text(
+              text = "My Device ID",
+              style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp),
+              color = EmeraldShield,
+            )
+          },
+          onClick = {
+            expanded = false
+            onOpenDeviceIdDialog()
+          },
+          modifier = Modifier.testTag("my_device_id_menu_item"),
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun DeviceIdQuickCard(
+  deviceId: String,
+  onCopyId: () -> Unit,
+  onOpenDialog: () -> Unit,
+) {
+  Surface(
+    shape = RoundedCornerShape(16.dp),
+    color = DeepNavySurface,
+    border = BorderStroke(1.dp, CyanPulse.copy(alpha = 0.34f)),
+    modifier =
+      Modifier.fillMaxWidth()
+        .clip(RoundedCornerShape(16.dp))
+        .clickable(onClick = onOpenDialog)
+        .testTag("device_id_quick_card"),
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.weight(1f),
+      ) {
+        Box(
+          modifier =
+            Modifier.size(36.dp)
+              .clip(RoundedCornerShape(10.dp))
+              .background(CyanPulse.copy(alpha = 0.14f))
+              .border(1.dp, CyanPulse.copy(alpha = 0.35f), RoundedCornerShape(10.dp)),
+          contentAlignment = Alignment.Center,
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.Fingerprint,
+            contentDescription = "My Device ID",
+            tint = CyanPulse,
+            modifier = Modifier.size(20.dp),
+          )
+        }
+        Spacer(modifier = Modifier.width(10.dp))
+        Column {
+          Text(
+            text = "MY DEVICE ID",
+            style = MaterialTheme.typography.labelSmall,
+            color = TextMuted,
+          )
+          Text(
+            text = deviceId,
+            fontFamily = JetBrainsMonoFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = 15.sp,
+            color = CyanPulse,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.testTag("main_device_id_text"),
+          )
+        }
+      }
+
+      Spacer(modifier = Modifier.width(8.dp))
+
+      Button(
+        onClick = onCopyId,
+        shape = RoundedCornerShape(12.dp),
+        colors =
+          ButtonDefaults.buttonColors(
+            containerColor = CyanPulse.copy(alpha = 0.16f),
+            contentColor = CyanPulse,
+          ),
+        border = BorderStroke(1.dp, CyanPulse.copy(alpha = 0.45f)),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+        modifier = Modifier.minimumInteractiveComponentSize().testTag("copy_device_id_button"),
+      ) {
+        Icon(
+          imageVector = Icons.Rounded.ContentCopy,
+          contentDescription = "Copy Device ID",
+          modifier = Modifier.size(16.dp),
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+          text = "Copy ID",
+          style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
+          maxLines = 1,
         )
       }
     }
