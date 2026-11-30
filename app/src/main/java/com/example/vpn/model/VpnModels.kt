@@ -72,6 +72,7 @@ data class VpnServer(
   val zivpnObfs: String = "",
   val zivpnUpMbps: Int = 100,
   val zivpnDownMbps: Int = 100,
+  val zivpnRecvWindow: Int = 2,
   val rawUri: String = "",
   val country: String = "",
   val lockedDeviceId: String = "",
@@ -92,8 +93,14 @@ data class VpnServer(
   val effectiveZivpnPortRange: String
     get() =
       zivpnPortRange.trim().ifBlank {
-        if (port in 1..65535) port.toString() else "6000-19999"
+        if (port in 1..65535 && port != 6000) port.toString() else "6000-19999"
       }
+
+  val effectiveZivpnObfs: String
+    get() = zivpnObfs.trim().ifBlank { "hu``hqbs" }
+
+  val effectiveZivpnRecvWindow: Int
+    get() = zivpnRecvWindow.coerceIn(1, 64)
 
   val effectiveZivpnServerSpec: String
     get() {
@@ -119,9 +126,7 @@ data class VpnServer(
   val transportSummary: String
     get() {
       if (protocol == VpnProtocol.ZIVPN) {
-        val up = zivpnUpMbps.coerceAtLeast(1)
-        val down = zivpnDownMbps.coerceAtLeast(1)
-        return if (zivpnObfs.isNotBlank()) "UDP · OBFS · $up/${down}M" else "UDP · $up/${down}M"
+        return "UDP · WIN $effectiveZivpnRecvWindow · $effectiveZivpnPortRange"
       }
       if (protocol == VpnProtocol.SSH) {
         if (sshTunnelMode == SshTunnelMode.SLOW_DNS) {

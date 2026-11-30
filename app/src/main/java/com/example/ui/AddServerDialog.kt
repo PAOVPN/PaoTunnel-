@@ -3,6 +3,7 @@ package com.example.ui
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,7 +25,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -111,8 +116,9 @@ fun AddServerDialog(
     obfs: String,
     upMbps: Int,
     downMbps: Int,
+    recvWindow: Int,
     editingServerId: String?,
-  ) -> Unit = { _, _, _, _, _, _, _, _ -> },
+  ) -> Unit = { _, _, _, _, _, _, _, _, _ -> },
   isAdminMode: Boolean = false,
   onExportServer: (VpnServer) -> Unit = {},
 ) {
@@ -186,17 +192,40 @@ fun AddServerDialog(
     remember(safeEditingServer?.id) { mutableStateOf(if (isEditingZivpn) safeEditingServer?.name.orEmpty() else "") }
   var zivpnHost by
     remember(safeEditingServer?.id) { mutableStateOf(if (isEditingZivpn) safeEditingServer?.address.orEmpty() else "") }
-  var zivpnPortRange by
-    remember(safeEditingServer?.id) {
-      mutableStateOf(
-        if (isEditingZivpn && safeEditingServer != null) safeEditingServer.effectiveZivpnPortRange else "6000-19999"
-      )
-    }
   var zivpnPassword by
     remember(safeEditingServer?.id) { mutableStateOf(if (isEditingZivpn) safeEditingServer?.password.orEmpty() else "") }
   var zivpnPasswordVisible by remember { mutableStateOf(false) }
+  var zivpnRecvWindow by
+    remember(safeEditingServer?.id) {
+      mutableStateOf(
+        if (isEditingZivpn && safeEditingServer != null) {
+          safeEditingServer.effectiveZivpnRecvWindow
+        } else {
+          com.example.vpn.zivpn.ZivpnManager.DEFAULT_RECV_WINDOW
+        }
+      )
+    }
+  var showZivpnAdvanced by remember(safeEditingServer?.id) { mutableStateOf(false) }
+  var zivpnPortRange by
+    remember(safeEditingServer?.id) {
+      mutableStateOf(
+        if (isEditingZivpn && safeEditingServer != null) {
+          safeEditingServer.effectiveZivpnPortRange
+        } else {
+          com.example.vpn.zivpn.ZivpnManager.DEFAULT_PORT_RANGE
+        }
+      )
+    }
   var zivpnObfs by
-    remember(safeEditingServer?.id) { mutableStateOf(if (isEditingZivpn) safeEditingServer?.zivpnObfs.orEmpty() else "") }
+    remember(safeEditingServer?.id) {
+      mutableStateOf(
+        if (isEditingZivpn && safeEditingServer != null) {
+          safeEditingServer.effectiveZivpnObfs
+        } else {
+          com.example.vpn.zivpn.ZivpnManager.DEFAULT_OBFS
+        }
+      )
+    }
   var zivpnUpMbpsText by
     remember(safeEditingServer?.id) {
       mutableStateOf(if (isEditingZivpn && safeEditingServer != null) safeEditingServer.zivpnUpMbps.toString() else "100")
@@ -226,13 +255,16 @@ fun AddServerDialog(
         sshUsername.isNotBlank()
     }
 
-  val parsedZivpnPorts = VpnLinkParser.parseZivpnPortSpec(zivpnPortRange)
+  val effectiveZivpnPortInput =
+    zivpnPortRange.trim().ifBlank { com.example.vpn.zivpn.ZivpnManager.DEFAULT_PORT_RANGE }
+  val parsedZivpnPorts = VpnLinkParser.parseZivpnPortSpec(effectiveZivpnPortInput)
   val parsedZivpnUp = zivpnUpMbpsText.trim().toIntOrNull()
   val parsedZivpnDown = zivpnDownMbpsText.trim().toIntOrNull()
   val isZivpnValid =
     zivpnHost.isNotBlank() &&
       parsedZivpnPorts != null &&
       zivpnPassword.isNotBlank() &&
+      zivpnRecvWindow in 1..64 &&
       parsedZivpnUp != null &&
       parsedZivpnUp in 1..10_000 &&
       parsedZivpnDown != null &&
@@ -725,58 +757,21 @@ fun AddServerDialog(
                 modifier = Modifier.fillMaxWidth().testTag("zivpn_name_input"),
               )
 
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-              ) {
-                OutlinedTextField(
-                  value = zivpnHost,
-                  onValueChange = { zivpnHost = it },
-                  label = { Text("Host / IP") },
-                  placeholder = { Text("sg.zivpn.example.com", color = TextMuted) },
-                  singleLine = true,
-                  colors = fieldColors,
-                  modifier = Modifier.weight(0.56f).testTag("zivpn_host_input"),
-                )
-                val isPortRangeInvalid = zivpnPortRange.isNotEmpty() && parsedZivpnPorts == null
-                OutlinedTextField(
-                  value = zivpnPortRange,
-                  onValueChange = { zivpnPortRange = it },
-                  label = { Text("Port / Range") },
-                  placeholder = { Text("6000-19999", color = TextMuted) },
-                  isError = isPortRangeInvalid,
-                  singleLine = true,
-                  colors = fieldColors,
-                  modifier = Modifier.weight(0.44f).testTag("zivpn_port_input"),
-                )
-              }
-
-              Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-              ) {
-                Text(
-                  text = "Quick Port:",
-                  style = MaterialTheme.typography.labelSmall,
-                  color = TextMuted,
-                )
-                listOf("6000-19999", "5667", "443", "36712").forEach { preset ->
-                  MiniChip(
-                    text = preset,
-                    highlighted = zivpnPortRange.trim() == preset,
-                    accentColor = VioletUdp,
-                    onClick = { zivpnPortRange = preset },
-                    modifier = Modifier.testTag("zivpn_port_chip_$preset"),
-                  )
-                }
-              }
+              OutlinedTextField(
+                value = zivpnHost,
+                onValueChange = { zivpnHost = it },
+                label = { Text("UDP Server (Host / IP)") },
+                placeholder = { Text("vps.hiinternetvps.xyz", color = TextMuted) },
+                singleLine = true,
+                colors = fieldColors,
+                modifier = Modifier.fillMaxWidth().testTag("zivpn_host_input"),
+              )
 
               OutlinedTextField(
                 value = zivpnPassword,
                 onValueChange = { zivpnPassword = it },
-                label = { Text("Password") },
-                placeholder = { Text("ZIVPN auth password", color = TextMuted) },
+                label = { Text("UDP Password") },
+                placeholder = { Text("Enter ZIVPN password", color = TextMuted) },
                 singleLine = true,
                 visualTransformation =
                   if (zivpnPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(),
@@ -795,45 +790,199 @@ fun AddServerDialog(
                 modifier = Modifier.fillMaxWidth().testTag("zivpn_password_input"),
               )
 
-              OutlinedTextField(
-                value = zivpnObfs,
-                onValueChange = { zivpnObfs = it },
-                label = { Text("Obfs (Optional)") },
-                placeholder = { Text("zivpn or leave blank", color = TextMuted) },
-                singleLine = true,
-                colors = fieldColors,
-                modifier = Modifier.fillMaxWidth().testTag("zivpn_obfs_input"),
-              )
-
-              Row(
+              // Receive Window Stepper (Default: 2)
+              Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = DeepNavySurface,
+                border = BorderStroke(1.dp, SlateOutline),
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
               ) {
-                val upInvalid = zivpnUpMbpsText.isNotEmpty() && (parsedZivpnUp == null || parsedZivpnUp !in 1..10_000)
-                OutlinedTextField(
-                  value = zivpnUpMbpsText,
-                  onValueChange = { input -> zivpnUpMbpsText = input.filter { it.isDigit() }.take(5) },
-                  label = { Text("Up Mbps") },
-                  placeholder = { Text("100", color = TextMuted) },
-                  isError = upInvalid,
-                  singleLine = true,
-                  keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                  colors = fieldColors,
-                  modifier = Modifier.weight(1f).testTag("zivpn_up_mbps_input"),
-                )
-                val downInvalid =
-                  zivpnDownMbpsText.isNotEmpty() && (parsedZivpnDown == null || parsedZivpnDown !in 1..10_000)
-                OutlinedTextField(
-                  value = zivpnDownMbpsText,
-                  onValueChange = { input -> zivpnDownMbpsText = input.filter { it.isDigit() }.take(5) },
-                  label = { Text("Down Mbps") },
-                  placeholder = { Text("100", color = TextMuted) },
-                  isError = downInvalid,
-                  singleLine = true,
-                  keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                  colors = fieldColors,
-                  modifier = Modifier.weight(1f).testTag("zivpn_down_mbps_input"),
-                )
+                Row(
+                  modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                  Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                      text = "Receive Window",
+                      style = MaterialTheme.typography.labelLarge,
+                      color = TextPrimary,
+                    )
+                    Text(
+                      text = "${zivpnRecvWindow}M conn · ${zivpnRecvWindow * 4}M stream (Default 2)",
+                      style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
+                      color = TextMuted,
+                    )
+                  }
+                  Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                  ) {
+                    Surface(
+                      shape = RoundedCornerShape(10.dp),
+                      color = ElevatedSlateCard,
+                      border = BorderStroke(1.dp, SlateOutline),
+                      modifier =
+                        Modifier.size(48.dp)
+                          .clip(RoundedCornerShape(10.dp))
+                          .clickable(enabled = zivpnRecvWindow > 1) {
+                            if (zivpnRecvWindow > 1) zivpnRecvWindow--
+                          }
+                          .testTag("zivpn_recv_window_dec"),
+                    ) {
+                      Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                          imageVector = Icons.Rounded.Remove,
+                          contentDescription = "Decrease Receive Window",
+                          tint = if (zivpnRecvWindow > 1) TextPrimary else TextMuted,
+                          modifier = Modifier.size(18.dp),
+                        )
+                      }
+                    }
+
+                    Text(
+                      text = zivpnRecvWindow.toString(),
+                      style =
+                        MaterialTheme.typography.titleMedium.copy(
+                          fontFamily = JetBrainsMonoFamily,
+                          fontWeight = FontWeight.Bold,
+                        ),
+                      color = VioletUdp,
+                      modifier = Modifier.padding(horizontal = 6.dp).testTag("zivpn_recv_window_value"),
+                    )
+
+                    Surface(
+                      shape = RoundedCornerShape(10.dp),
+                      color = ElevatedSlateCard,
+                      border = BorderStroke(1.dp, SlateOutline),
+                      modifier =
+                        Modifier.size(48.dp)
+                          .clip(RoundedCornerShape(10.dp))
+                          .clickable(enabled = zivpnRecvWindow < 32) {
+                            if (zivpnRecvWindow < 32) zivpnRecvWindow++
+                          }
+                          .testTag("zivpn_recv_window_inc"),
+                    ) {
+                      Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                          imageVector = Icons.Rounded.Add,
+                          contentDescription = "Increase Receive Window",
+                          tint = if (zivpnRecvWindow < 32) TextPrimary else TextMuted,
+                          modifier = Modifier.size(18.dp),
+                        )
+                      }
+                    }
+                  }
+                }
+              }
+
+              // Collapsible Advanced Settings (Port Range hidden by default)
+              Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = DeepNavySurface.copy(alpha = 0.7f),
+                border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.65f)),
+                modifier =
+                  Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable { showZivpnAdvanced = !showZivpnAdvanced }
+                    .testTag("zivpn_advanced_toggle"),
+              ) {
+                Row(
+                  modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                  Text(
+                    text = "Advanced (Port Range: $effectiveZivpnPortInput)",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = TextSecondary,
+                  )
+                  Icon(
+                    imageVector =
+                      if (showZivpnAdvanced) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    contentDescription = if (showZivpnAdvanced) "Hide advanced" else "Show advanced",
+                    tint = TextSecondary,
+                    modifier = Modifier.size(18.dp),
+                  )
+                }
+              }
+
+              AnimatedVisibility(visible = showZivpnAdvanced) {
+                Column(
+                  modifier = Modifier.fillMaxWidth(),
+                  verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                  val isPortRangeInvalid = zivpnPortRange.isNotEmpty() && parsedZivpnPorts == null
+                  OutlinedTextField(
+                    value = zivpnPortRange,
+                    onValueChange = { zivpnPortRange = it },
+                    label = { Text("Port Range (Default 6000-19999)") },
+                    placeholder = { Text("6000-19999", color = TextMuted) },
+                    isError = isPortRangeInvalid,
+                    singleLine = true,
+                    colors = fieldColors,
+                    modifier = Modifier.fillMaxWidth().testTag("zivpn_port_input"),
+                  )
+
+                  Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                  ) {
+                    listOf("6000-19999", "5667", "443", "36712").forEach { preset ->
+                      MiniChip(
+                        text = preset,
+                        highlighted = zivpnPortRange.trim() == preset,
+                        accentColor = VioletUdp,
+                        onClick = { zivpnPortRange = preset },
+                        modifier = Modifier.testTag("zivpn_port_chip_$preset"),
+                      )
+                    }
+                  }
+
+                  OutlinedTextField(
+                    value = zivpnObfs,
+                    onValueChange = { zivpnObfs = it },
+                    label = { Text("Obfs Key (Default ZIVPN)") },
+                    placeholder = { Text(com.example.vpn.zivpn.ZivpnManager.DEFAULT_OBFS, color = TextMuted) },
+                    singleLine = true,
+                    colors = fieldColors,
+                    modifier = Modifier.fillMaxWidth().testTag("zivpn_obfs_input"),
+                  )
+
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                  ) {
+                    val upInvalid =
+                      zivpnUpMbpsText.isNotEmpty() && (parsedZivpnUp == null || parsedZivpnUp !in 1..10_000)
+                    OutlinedTextField(
+                      value = zivpnUpMbpsText,
+                      onValueChange = { input -> zivpnUpMbpsText = input.filter { it.isDigit() }.take(5) },
+                      label = { Text("Up Mbps") },
+                      placeholder = { Text("100", color = TextMuted) },
+                      isError = upInvalid,
+                      singleLine = true,
+                      keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                      colors = fieldColors,
+                      modifier = Modifier.weight(1f).testTag("zivpn_up_mbps_input"),
+                    )
+                    val downInvalid =
+                      zivpnDownMbpsText.isNotEmpty() &&
+                        (parsedZivpnDown == null || parsedZivpnDown !in 1..10_000)
+                    OutlinedTextField(
+                      value = zivpnDownMbpsText,
+                      onValueChange = { input -> zivpnDownMbpsText = input.filter { it.isDigit() }.take(5) },
+                      label = { Text("Down Mbps") },
+                      placeholder = { Text("100", color = TextMuted) },
+                      isError = downInvalid,
+                      singleLine = true,
+                      keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                      colors = fieldColors,
+                      modifier = Modifier.weight(1f).testTag("zivpn_down_mbps_input"),
+                    )
+                  }
+                }
               }
 
               if (isZivpnValid && isAdminMode) {
@@ -843,11 +992,12 @@ fun AddServerDialog(
                       VpnLinkParser.createZivpnServer(
                         name = zivpnName,
                         host = zivpnHost,
-                        portRange = parsedZivpnPorts?.second ?: zivpnPortRange,
+                        portRange = parsedZivpnPorts?.second ?: effectiveZivpnPortInput,
                         password = zivpnPassword,
                         obfs = zivpnObfs,
                         upMbps = parsedZivpnUp ?: 100,
                         downMbps = parsedZivpnDown ?: 100,
+                        recvWindow = zivpnRecvWindow,
                         isCustom = true,
                       )
                     onExportServer(previewServer)
@@ -913,11 +1063,12 @@ fun AddServerDialog(
               onAddZivpnServer(
                 zivpnName,
                 zivpnHost,
-                parsedZivpnPorts?.second ?: zivpnPortRange,
+                parsedZivpnPorts?.second ?: effectiveZivpnPortInput,
                 zivpnPassword,
                 zivpnObfs,
                 parsedZivpnUp ?: 100,
                 parsedZivpnDown ?: 100,
+                zivpnRecvWindow,
                 safeEditingServer?.id,
               )
             },

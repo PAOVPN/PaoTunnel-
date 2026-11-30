@@ -332,22 +332,24 @@ class ServerRepository(private val context: Context) {
     host: String,
     portRange: String,
     password: String,
-    obfs: String = "",
+    obfs: String = com.example.vpn.zivpn.ZivpnManager.DEFAULT_OBFS,
     upMbps: Int = 100,
     downMbps: Int = 100,
+    recvWindow: Int = com.example.vpn.zivpn.ZivpnManager.DEFAULT_RECV_WINDOW,
     editingServerId: String? = null,
   ): Result<VpnServer> =
     withContext(Dispatchers.IO) {
       runCatching {
         val cleanHost = host.trim()
         val cleanPassword = password.trim()
-        require(cleanHost.isNotEmpty()) { "Host / IP is required." }
-        require(cleanPassword.isNotEmpty()) { "Password is required." }
+        require(cleanHost.isNotEmpty()) { "UDP Server Host / IP is required." }
+        require(cleanPassword.isNotEmpty()) { "UDP Password is required." }
         val parsedPorts =
-          VpnLinkParser.parseZivpnPortSpec(portRange)
+          VpnLinkParser.parseZivpnPortSpec(portRange.ifBlank { com.example.vpn.zivpn.ZivpnManager.DEFAULT_PORT_RANGE })
             ?: error("Enter a valid port or range (e.g. 6000-19999 or 5667).")
         require(upMbps in 1..10_000) { "Upload Mbps must be between 1 and 10000." }
         require(downMbps in 1..10_000) { "Download Mbps must be between 1 and 10000." }
+        require(recvWindow in 1..64) { "Receive Window must be between 1 and 64." }
 
         if (editingServerId != null) {
           val isTargetLocked =
@@ -364,6 +366,7 @@ class ServerRepository(private val context: Context) {
             obfs = obfs,
             upMbps = upMbps,
             downMbps = downMbps,
+            recvWindow = recvWindow,
             isCustom = true,
           )
         saveCustomServer(server, replaceServerId = editingServerId)

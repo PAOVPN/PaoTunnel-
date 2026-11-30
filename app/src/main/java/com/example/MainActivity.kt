@@ -134,7 +134,7 @@ class MainActivity : ComponentActivity() {
               editingServerId = editingId,
             )
           },
-          onAddZivpnServer = { name, host, portRange, password, obfs, upMbps, downMbps, editingId ->
+          onAddZivpnServer = { name, host, portRange, password, obfs, upMbps, downMbps, recvWindow, editingId ->
             viewModel.addZivpnServer(
               name = name,
               host = host,
@@ -143,6 +143,7 @@ class MainActivity : ComponentActivity() {
               obfs = obfs,
               upMbps = upMbps,
               downMbps = downMbps,
+              recvWindow = recvWindow,
               editingServerId = editingId,
             )
           },

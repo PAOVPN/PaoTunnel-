@@ -313,12 +313,14 @@ class ExampleRobolectricTest {
     assertEquals("zivpn_obfs", hyJson.getString("obfs"))
     assertEquals(100, hyJson.getInt("up_mbps"))
     assertEquals(100, hyJson.getInt("down_mbps"))
+    assertEquals(2_097_152L, hyJson.getLong("recv_window_conn"))
+    assertEquals(8_388_608L, hyJson.getLong("recv_window"))
     assertTrue(hyJson.getBoolean("insecure"))
     assertEquals("127.0.0.1:10808", hyJson.getJSONObject("socks5").getString("listen"))
 
-    val noObfsServer = server.copy(zivpnObfs = "")
-    val hyNoObfsJson = JSONObject(com.example.vpn.zivpn.ZivpnManager.buildConfigJson(noObfsServer))
-    assertFalse(hyNoObfsJson.has("obfs"))
+    val defaultObfsServer = server.copy(zivpnObfs = "")
+    val hyDefaultObfsJson = JSONObject(com.example.vpn.zivpn.ZivpnManager.buildConfigJson(defaultObfsServer))
+    assertEquals("hu``hqbs", hyDefaultObfsJson.getString("obfs"))
 
     assertEquals(
       listOf("/data/app/lib/arm64/libhysteria.so", "client", "--no-check", "-c", "/cache/zivpn_config.json"),

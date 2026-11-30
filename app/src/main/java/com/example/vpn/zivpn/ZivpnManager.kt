@@ -17,6 +17,11 @@ object ZivpnManager {
 
   const val LOCAL_SOCKS_HOST = "127.0.0.1"
   const val LOCAL_SOCKS_PORT = 10808
+  const val DEFAULT_PORT_RANGE = "6000-19999"
+  const val DEFAULT_OBFS = "hu``hqbs"
+  const val DEFAULT_RECV_WINDOW = 2
+  const val RECV_WINDOW_CONN_MULTIPLIER = 1_048_576L
+  const val RECV_WINDOW_MULTIPLIER = 4_194_304L
   private const val CONFIG_FILE_NAME = "zivpn_config.json"
 
   private val processRef = AtomicReference<Process?>(null)
@@ -31,22 +36,25 @@ object ZivpnManager {
     socksPort: Int = LOCAL_SOCKS_PORT,
   ): String {
     val cleanPassword = server.password.trim()
-    val cleanObfs = server.zivpnObfs.trim()
+    val effectiveObfs = server.effectiveZivpnObfs
     val upMbps = server.zivpnUpMbps.coerceIn(1, 10_000)
     val downMbps = server.zivpnDownMbps.coerceIn(1, 10_000)
+    val recvWindow = server.effectiveZivpnRecvWindow
+    val recvWindowConnBytes = recvWindow.toLong() * RECV_WINDOW_CONN_MULTIPLIER
+    val recvWindowBytes = recvWindow.toLong() * RECV_WINDOW_MULTIPLIER
 
     return buildString {
       appendLine("{")
       appendLine("  \"server\": \"${escapeJson(server.effectiveZivpnServerSpec)}\",")
       appendLine("  \"protocol\": \"udp\",")
+      appendLine("  \"obfs\": \"${escapeJson(effectiveObfs)}\",")
       if (cleanPassword.isNotEmpty()) {
         appendLine("  \"auth_str\": \"${escapeJson(cleanPassword)}\",")
       }
-      if (cleanObfs.isNotEmpty()) {
-        appendLine("  \"obfs\": \"${escapeJson(cleanObfs)}\",")
-      }
       appendLine("  \"up_mbps\": $upMbps,")
       appendLine("  \"down_mbps\": $downMbps,")
+      appendLine("  \"recv_window_conn\": $recvWindowConnBytes,")
+      appendLine("  \"recv_window\": $recvWindowBytes,")
       appendLine("  \"insecure\": true,")
       appendLine("  \"socks5\": {")
       appendLine("    \"listen\": \"$LOCAL_SOCKS_HOST:$socksPort\"")
@@ -90,8 +98,8 @@ object ZivpnManager {
   ): Result<Unit> {
     stop()
     return runCatching {
-      require(server.address.trim().isNotEmpty()) { "ZIVPN Host / IP is required." }
-      require(server.password.trim().isNotEmpty()) { "ZIVPN Password is required." }
+      require(server.address.trim().isNotEmpty()) { "ZIVPN UDP Server Host / IP is required." }
+      require(server.password.trim().isNotEmpty()) { "ZIVPN UDP Password is required." }
 
       val nativeDir = context.applicationInfo.nativeLibraryDir
       val binaryFile = File(nativeDir, "libhysteria.so")
@@ -114,7 +122,7 @@ object ZivpnManager {
       val command = buildCommand(binaryFile.absolutePath, configFile.absolutePath)
       VpnDebugLogStore.append(
         "ZIVPN",
-        "Starting Hysteria UDP client: server=${server.effectiveZivpnServerSpec} socks5=$LOCAL_SOCKS_HOST:$socksPort up=${server.zivpnUpMbps}M down=${server.zivpnDownMbps}M",
+        "Starting Hysteria UDP client: server=${server.effectiveZivpnServerSpec} recvWin=${server.effectiveZivpnRecvWindow} socks5=$LOCAL_SOCKS_HOST:$socksPort",
       )
       synchronized(outputTail) { outputTail.clear() }
 

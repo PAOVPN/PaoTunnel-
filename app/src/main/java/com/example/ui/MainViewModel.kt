@@ -560,6 +560,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     obfs: String,
     upMbps: Int,
     downMbps: Int,
+    recvWindow: Int,
     editingServerId: String?,
   ) {
     viewModelScope.launch {
@@ -572,6 +573,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
           obfs = obfs,
           upMbps = upMbps,
           downMbps = downMbps,
+          recvWindow = recvWindow,
           editingServerId = editingServerId,
         )
         .onSuccess { server ->
