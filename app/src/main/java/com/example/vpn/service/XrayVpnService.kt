@@ -17,6 +17,8 @@ import com.example.MainActivity
 import com.example.R
 import com.example.vpn.core.XrayCoreAdapterImpl
 import com.example.vpn.core.XrayCoreEvents
+import com.example.vpn.crypto.ConfigCrypto
+import com.example.vpn.data.ServerRepository
 import com.example.vpn.model.VpnProtocol
 import com.example.vpn.model.VpnServer
 import com.example.vpn.parser.VpnLinkParser
@@ -117,6 +119,9 @@ class XrayVpnService : VpnService() {
             }
 
             val currentDeviceId = DeviceIdManager.getDeviceId(applicationContext)
+            if (ConfigCrypto.isConfigExpired(server)) {
+              error(ConfigCrypto.CONFIG_EXPIRED_ERROR)
+            }
             if (!DeviceIdManager.isAuthorizedForDevice(server.lockedDeviceId, currentDeviceId)) {
               error(DeviceIdManager.DEVICE_MISMATCH_ERROR)
             }
@@ -145,14 +150,15 @@ class XrayVpnService : VpnService() {
                 .getOrThrow()
             }
 
+            val dnsPreset = ServerRepository(applicationContext).getDnsPreset()
             val tunPfd =
               Builder()
                 .setSession(server.name)
                 .setMtu(1500)
                 .addAddress("172.19.0.1", 30)
                 .addRoute("0.0.0.0", 0)
-                .addDnsServer("1.1.1.1")
-                .addDnsServer("8.8.8.8")
+                .addDnsServer(dnsPreset.primaryDns)
+                .addDnsServer(dnsPreset.secondaryDns)
                 .apply {
                   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     setMetered(false)

@@ -5,9 +5,11 @@ import android.content.Context
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.vpn.crypto.ConfigCrypto
 import com.example.vpn.data.ServerRepository
 import com.example.vpn.model.SshTunnelMode
 import com.example.vpn.model.VpnConnectionState
+import com.example.vpn.model.VpnDnsPreset
 import com.example.vpn.model.VpnRuntimeState
 import com.example.vpn.model.VpnServer
 import com.example.vpn.security.DeviceIdManager
@@ -46,6 +48,9 @@ data class MainUiState(
   val deviceId: String = "",
   val statusBannerMessage: String? = null,
   val showImportDialog: Boolean = false,
+  val showSettingsDialog: Boolean = false,
+  val autoSyncOnLaunch: Boolean = true,
+  val dnsPreset: VpnDnsPreset = VpnDnsPreset.CLOUDFLARE,
   val editingServer: VpnServer? = null,
   val exportingServer: VpnServer? = null,
 )
@@ -63,6 +68,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val hardwareLockError: String? = null,
     val statusBannerMessage: String? = null,
     val showImportDialog: Boolean = false,
+    val showSettingsDialog: Boolean = false,
     val editingServer: VpnServer? = null,
     val exportingServer: VpnServer? = null,
   )
@@ -74,14 +80,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
       repository.lastUpdatedMsFlow,
       repository.remoteVersionFlow,
       repository.remoteNoticeFlow,
-    ) { lastUpdatedMs, version, notice ->
-      SyncMeta(lastUpdatedMs, version, notice)
+      repository.autoSyncOnLaunchFlow,
+      repository.dnsPresetFlow,
+    ) { lastUpdatedMs, version, notice, autoSync, dnsPreset ->
+      SyncMeta(lastUpdatedMs, version, notice, autoSync, dnsPreset)
     }
 
   private data class SyncMeta(
     val lastUpdatedMs: Long?,
     val remoteVersion: Int,
     val remoteNotice: String,
+    val autoSyncOnLaunch: Boolean,
+    val dnsPreset: VpnDnsPreset,
   )
 
   val uiState: StateFlow<MainUiState> =
@@ -108,6 +118,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
           deviceId = currentDeviceId,
           statusBannerMessage = transient.statusBannerMessage,
           showImportDialog = transient.showImportDialog,
+          showSettingsDialog = transient.showSettingsDialog,
+          autoSyncOnLaunch = syncMeta.autoSyncOnLaunch,
+          dnsPreset = syncMeta.dnsPreset,
           editingServer = transient.editingServer,
           exportingServer = transient.exportingServer,
         )
@@ -132,6 +145,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
   private fun autoSyncOnLaunch() {
     viewModelScope.launch {
+      if (!repository.isAutoSyncEnabled()) {
+        return@launch
+      }
       val currentConnection = VpnStateHolder.state.value.connectionState
       if (currentConnection != VpnConnectionState.DISCONNECTED &&
         currentConnection != VpnConnectionState.ERROR
@@ -228,6 +244,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
   fun verifyHardwareLockBeforeConnect(server: VpnServer?): Boolean {
     if (server == null) return true
+    if (ConfigCrypto.isConfigExpired(server)) {
+      transientState.update {
+        it.copy(
+          hardwareLockError = ConfigCrypto.CONFIG_EXPIRED_ERROR,
+          statusBannerMessage = ConfigCrypto.CONFIG_EXPIRED_ERROR,
+        )
+      }
+      return false
+    }
     if (DeviceIdManager.isAuthorizedForDevice(server.lockedDeviceId, currentDeviceId)) return true
     transientState.update {
       it.copy(
@@ -240,6 +265,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
   fun dismissHardwareLockError() {
     transientState.update { it.copy(hardwareLockError = null) }
+  }
+
+  fun openSettingsDialog() {
+    transientState.update { it.copy(showSettingsDialog = true) }
+  }
+
+  fun closeSettingsDialog() {
+    transientState.update { it.copy(showSettingsDialog = false) }
+  }
+
+  fun setAutoSyncOnLaunch(enabled: Boolean) {
+    viewModelScope.launch { repository.setAutoSyncOnLaunch(enabled) }
+  }
+
+  fun setDnsPreset(preset: VpnDnsPreset) {
+    viewModelScope.launch { repository.setDnsPreset(preset) }
   }
 
   fun selectServer(server: VpnServer, context: Context) {

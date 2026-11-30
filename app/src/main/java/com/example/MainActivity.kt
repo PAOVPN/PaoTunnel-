@@ -122,6 +122,10 @@ class MainActivity : ComponentActivity() {
           onDismissVersionUpdate = { version -> viewModel.dismissVersionUpdateDialog(version) },
           onDismissSecurityWarning = { viewModel.dismissSecurityWarning() },
           onDismissHardwareLockError = { viewModel.dismissHardwareLockError() },
+          onOpenSettings = { viewModel.openSettingsDialog() },
+          onCloseSettings = { viewModel.closeSettingsDialog() },
+          onToggleAutoSync = { enabled -> viewModel.setAutoSyncOnLaunch(enabled) },
+          onSelectDnsPreset = { preset -> viewModel.setDnsPreset(preset) },
         )
       }
     }

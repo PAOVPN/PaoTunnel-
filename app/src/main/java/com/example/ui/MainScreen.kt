@@ -4,7 +4,11 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.SystemClock
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -57,23 +61,25 @@ import androidx.compose.material.icons.rounded.GppBad
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.NetworkCheck
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -81,12 +87,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -126,13 +134,16 @@ import com.example.ui.theme.TextSecondary
 import com.example.vpn.model.SshTunnelMode
 import com.example.vpn.model.TrafficStats
 import com.example.vpn.model.VpnConnectionState
+import com.example.vpn.model.VpnDnsPreset
 import com.example.vpn.model.VpnProtocol
 import com.example.vpn.model.VpnServer
 import com.example.vpn.parser.VpnLinkParser
+import java.nio.charset.StandardCharsets
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 fun MainScreen(
@@ -168,11 +179,41 @@ fun MainScreen(
   onDismissVersionUpdate: (Int) -> Unit = {},
   onDismissSecurityWarning: () -> Unit = {},
   onDismissHardwareLockError: () -> Unit = {},
+  onOpenSettings: () -> Unit = {},
+  onCloseSettings: () -> Unit = {},
+  onToggleAutoSync: (Boolean) -> Unit = {},
+  onSelectDnsPreset: (VpnDnsPreset) -> Unit = {},
 ) {
   val context = LocalContext.current
   val snackbarHostState = remember { SnackbarHostState() }
+  val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+  val coroutineScope = rememberCoroutineScope()
   var showDeviceIdDialog by remember { mutableStateOf(false) }
   val runtime = uiState.runtimeState
+
+  val importVipFileLauncher =
+    rememberLauncherForActivityResult(
+      contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+      if (uri != null) {
+        val text =
+          runCatching {
+              context.contentResolver.openInputStream(uri)?.use { stream ->
+                stream.readBytes().toString(StandardCharsets.UTF_8)
+              }
+            }
+            .getOrNull()
+        if (!text.isNullOrBlank()) {
+          onImportLink(text)
+        } else {
+          onShowMessage("Selected config file is empty or unreadable.")
+        }
+      }
+    }
+
+  BackHandler(enabled = drawerState.isOpen) {
+    coroutineScope.launch { drawerState.close() }
+  }
 
   LaunchedEffect(uiState.statusBannerMessage) {
     val msg = uiState.statusBannerMessage
@@ -196,61 +237,106 @@ fun MainScreen(
       label = "accentColor",
     )
 
-  Scaffold(
-    modifier = Modifier.fillMaxSize(),
-    containerColor = ObsidianBg,
-    contentWindowInsets = WindowInsets(0, 0, 0, 0),
-    snackbarHost = {
-      SnackbarHost(hostState = snackbarHostState, modifier = Modifier.navigationBarsPadding())
+  ModalNavigationDrawer(
+    drawerState = drawerState,
+    scrimColor = ObsidianBg.copy(alpha = 0.72f),
+    drawerContent = {
+      PaoNavigationDrawerSheet(
+        deviceId = uiState.deviceId,
+        onImportVipConfig = {
+          coroutineScope.launch { drawerState.close() }
+          importVipFileLauncher.launch(arrayOf("*/*"))
+        },
+        onExportVipConfig = {
+          coroutineScope.launch { drawerState.close() }
+          val exportTarget =
+            uiState.selectedServer?.takeUnless { it.isLocked }
+              ?: uiState.servers.firstOrNull { !it.isLocked }
+          if (exportTarget != null) {
+            onOpenExportDialog(exportTarget)
+          } else {
+            onShowMessage("Select or add an unlocked server first to export a VIP config.")
+          }
+        },
+        onShowDeviceId = {
+          coroutineScope.launch { drawerState.close() }
+          showDeviceIdDialog = true
+        },
+        onOpenSettings = {
+          coroutineScope.launch { drawerState.close() }
+          onOpenSettings()
+        },
+        onCheckUpdates = {
+          coroutineScope.launch { drawerState.close() }
+          onUpdateServers()
+        },
+        onOpenTelegram = {
+          coroutineScope.launch { drawerState.close() }
+          openExternalUrl(context, TELEGRAM_CHANNEL_URL, onShowMessage)
+        },
+        onOpenFacebook = {
+          coroutineScope.launch { drawerState.close() }
+          openExternalUrl(context, FACEBOOK_PAGE_URL, onShowMessage)
+        },
+      )
     },
-  ) { innerPadding ->
-    Box(
-      modifier =
-        Modifier.fillMaxSize()
-          .padding(innerPadding)
-          .background(
-            Brush.verticalGradient(
-              colors = listOf(ObsidianBg, Color(0xFF0A1120), ObsidianBg),
-            )
-          )
-    ) {
-      // Subtle atmospheric ambient glow behind center hero
-      Canvas(modifier = Modifier.fillMaxSize()) {
-        drawCircle(
-          brush =
-            Brush.radialGradient(
-              colors =
-                listOf(
-                  accentColor.copy(
-                    alpha =
-                      if (runtime.connectionState == VpnConnectionState.CONNECTED) 0.16f else 0.08f
-                  ),
-                  Color.Transparent,
-                ),
-              center = Offset(size.width / 2f, size.height * 0.52f),
-              radius = size.minDimension * 0.72f,
-            ),
-          center = Offset(size.width / 2f, size.height * 0.52f),
-          radius = size.minDimension * 0.72f,
-        )
-      }
-
-      Column(
+  ) {
+    Scaffold(
+      modifier = Modifier.fillMaxSize(),
+      containerColor = ObsidianBg,
+      contentWindowInsets = WindowInsets(0, 0, 0, 0),
+      snackbarHost = {
+        SnackbarHost(hostState = snackbarHostState, modifier = Modifier.navigationBarsPadding())
+      },
+    ) { innerPadding ->
+      Box(
         modifier =
           Modifier.fillMaxSize()
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .widthIn(max = 560.dp)
-            .align(Alignment.Center)
-            .padding(horizontal = 20.dp, vertical = 14.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+            .padding(innerPadding)
+            .background(
+              Brush.verticalGradient(
+                colors = listOf(ObsidianBg, Color(0xFF0A1120), ObsidianBg),
+              )
+            )
       ) {
-        // 1. Top Bar with App Brand + 'Update Servers' button at top-right
-        TopHeaderBar(
-          isUpdating = uiState.isUpdatingServers,
-          coreAvailable = runtime.coreAvailable,
-          onUpdateServers = onUpdateServers,
-        )
+        // Subtle atmospheric ambient glow behind center hero
+        Canvas(modifier = Modifier.fillMaxSize()) {
+          drawCircle(
+            brush =
+              Brush.radialGradient(
+                colors =
+                  listOf(
+                    accentColor.copy(
+                      alpha =
+                        if (runtime.connectionState == VpnConnectionState.CONNECTED) 0.16f else 0.08f
+                    ),
+                    Color.Transparent,
+                  ),
+                center = Offset(size.width / 2f, size.height * 0.52f),
+                radius = size.minDimension * 0.72f,
+              ),
+            center = Offset(size.width / 2f, size.height * 0.52f),
+            radius = size.minDimension * 0.72f,
+          )
+        }
+
+        Column(
+          modifier =
+            Modifier.fillMaxSize()
+              .statusBarsPadding()
+              .navigationBarsPadding()
+              .widthIn(max = 560.dp)
+              .align(Alignment.Center)
+              .padding(horizontal = 20.dp, vertical = 14.dp),
+          horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+          // 1. Top Bar with Menu Icon + App Brand + 'Update Servers' button at top-right
+          TopHeaderBar(
+            isUpdating = uiState.isUpdatingServers,
+            coreAvailable = runtime.coreAvailable,
+            onOpenMenu = { coroutineScope.launch { drawerState.open() } },
+            onUpdateServers = onUpdateServers,
+          )
 
         // Persistent Remote Announcement / Notice Marquee Banner right under Header
         AnimatedVisibility(
@@ -352,7 +438,8 @@ fun MainScreen(
           isConnected = runtime.connectionState == VpnConnectionState.CONNECTED,
         )
 
-        Spacer(modifier = Modifier.height(6.dp))
+          Spacer(modifier = Modifier.height(6.dp))
+        }
       }
     }
   }
@@ -656,6 +743,18 @@ fun MainScreen(
       },
     )
   }
+
+  if (uiState.showSettingsDialog) {
+    SettingsDialog(
+      autoSyncOnLaunch = uiState.autoSyncOnLaunch,
+      dnsPreset = uiState.dnsPreset,
+      coreAvailable = runtime.coreAvailable,
+      deviceId = uiState.deviceId,
+      onToggleAutoSync = onToggleAutoSync,
+      onSelectDnsPreset = onSelectDnsPreset,
+      onDismiss = onCloseSettings,
+    )
+  }
 }
 
 @Composable
@@ -715,6 +814,7 @@ private fun RemoteNoticeMarqueeBanner(
 private fun TopHeaderBar(
   isUpdating: Boolean,
   coreAvailable: Boolean,
+  onOpenMenu: () -> Unit,
   onUpdateServers: () -> Unit,
 ) {
   val infiniteTransition = rememberInfiniteTransition(label = "syncSpin")
@@ -732,22 +832,23 @@ private fun TopHeaderBar(
     verticalAlignment = Alignment.CenterVertically,
   ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-      Box(
+      IconButton(
+        onClick = onOpenMenu,
         modifier =
-          Modifier.size(40.dp)
+          Modifier.size(48.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(ElevatedSlateCard)
-            .border(1.dp, SlateOutline, RoundedCornerShape(12.dp)),
-        contentAlignment = Alignment.Center,
+            .border(1.dp, SlateOutline, RoundedCornerShape(12.dp))
+            .testTag("menu_drawer_button"),
       ) {
         Icon(
-          imageVector = Icons.Rounded.Shield,
-          contentDescription = stringResource(R.string.app_name),
-          tint = EmeraldShield,
+          imageVector = Icons.Rounded.Menu,
+          contentDescription = "Open Navigation Menu",
+          tint = TextPrimary,
           modifier = Modifier.size(22.dp),
         )
       }
-      Spacer(modifier = Modifier.width(12.dp))
+      Spacer(modifier = Modifier.width(10.dp))
       Column {
         Text(
           text = stringResource(R.string.app_name),
@@ -755,7 +856,7 @@ private fun TopHeaderBar(
           color = TextPrimary,
         )
         Text(
-          text = if (coreAvailable) "Xray • SSH • SlowDNS Ready" else "SSH • SlowDNS Ready",
+          text = if (coreAvailable) "Xray • SSH • SlowDNS" else "SSH • SlowDNS Ready",
           style = MaterialTheme.typography.labelSmall,
           color = if (coreAvailable) EmeraldShield else TextMuted,
         )

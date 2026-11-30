@@ -21,6 +21,17 @@ enum class VpnConnectionState {
   ERROR,
 }
 
+enum class VpnDnsPreset(
+  val label: String,
+  val primaryDns: String,
+  val secondaryDns: String,
+) {
+  CLOUDFLARE("Cloudflare (1.1.1.1)", "1.1.1.1", "8.8.8.8"),
+  GOOGLE("Google (8.8.8.8)", "8.8.8.8", "8.8.4.4"),
+  QUAD9("Quad9 (9.9.9.9)", "9.9.9.9", "1.1.1.1"),
+  ADGUARD("AdGuard DNS", "94.140.14.14", "94.140.15.15"),
+}
+
 @Immutable
 data class VpnServer(
   val id: String,
@@ -59,6 +70,7 @@ data class VpnServer(
   val rawUri: String = "",
   val country: String = "",
   val lockedDeviceId: String = "",
+  val expiresAtEpochMs: Long = 0L,
   val isCustom: Boolean = false,
   val isLocked: Boolean = false,
   val latencyMs: Long? = null,

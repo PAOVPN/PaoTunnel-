@@ -400,4 +400,36 @@ class ExampleUnitTest {
     assertTrue(com.example.vpn.security.DeviceIdManager.isAuthorizedForDevice(decrypted.lockedDeviceId, buyerId))
     assertFalse(com.example.vpn.security.DeviceIdManager.isAuthorizedForDevice(decrypted.lockedDeviceId, otherBuyerId))
   }
+
+  @Test
+  fun configCrypto_encryptsAndEnforcesExpirationDateWithoutLeakingIt() {
+    val expiryEpochMs = 1_800_000_000_000L
+    val baseServer =
+      com.example.vpn.model.VpnServer(
+        id = "vip-exp-1",
+        name = "VIP Expiring Node",
+        protocol = com.example.vpn.model.VpnProtocol.VLESS,
+        address = "104.18.20.30",
+        port = 443,
+        uuid = "11111111-2222-3333-4444-555555555555",
+      )
+
+    val lockedLink =
+      com.example.vpn.parser.VpnLinkParser.toShareUri(
+        server = baseServer,
+        locked = true,
+        expiresAtEpochMs = expiryEpochMs,
+      )
+    assertTrue(lockedLink.startsWith("paolock://"))
+    assertFalse(lockedLink.contains(expiryEpochMs.toString()))
+
+    val decrypted = com.example.vpn.crypto.ConfigCrypto.decryptLinkToServer(lockedLink, isCustom = true)!!
+    assertEquals(expiryEpochMs, decrypted.expiresAtEpochMs)
+    assertFalse(com.example.vpn.crypto.ConfigCrypto.isConfigExpired(decrypted, nowMs = expiryEpochMs - 1000L))
+    assertFalse(com.example.vpn.crypto.ConfigCrypto.isConfigExpired(decrypted, nowMs = expiryEpochMs))
+    assertTrue(com.example.vpn.crypto.ConfigCrypto.isConfigExpired(decrypted, nowMs = expiryEpochMs + 1L))
+
+    val noExpiryServer = baseServer.copy(expiresAtEpochMs = 0L)
+    assertFalse(com.example.vpn.crypto.ConfigCrypto.isConfigExpired(noExpiryServer, nowMs = Long.MAX_VALUE))
+  }
 }

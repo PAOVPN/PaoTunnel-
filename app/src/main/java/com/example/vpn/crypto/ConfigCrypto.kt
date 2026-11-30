@@ -19,6 +19,8 @@ import javax.crypto.spec.SecretKeySpec
 object ConfigCrypto {
 
   const val LOCKED_SCHEME = "paolock://"
+  const val CONFIG_EXPIRED_ERROR =
+    "This VIP config has expired. Please contact the seller for a renewal."
   private const val VERSION_BYTE: Byte = 0x01
   private const val IV_LENGTH = 12
   private const val TAG_BITS = 128
@@ -36,6 +38,9 @@ object ConfigCrypto {
   }
 
   fun isLockedUri(raw: String): Boolean = raw.trim().startsWith(LOCKED_SCHEME, ignoreCase = true)
+
+  fun isConfigExpired(server: VpnServer, nowMs: Long = System.currentTimeMillis()): Boolean =
+    server.expiresAtEpochMs > 0L && nowMs > server.expiresAtEpochMs
 
   fun encryptServerToLink(server: VpnServer): String {
     val payloadBytes = serializeServerFields(server).toByteArray(StandardCharsets.UTF_8)
@@ -122,6 +127,7 @@ object ConfigCrypto {
         "slowDnsPublicKey" to server.slowDnsPublicKey,
         "country" to server.country,
         "lockedDeviceId" to DeviceIdManager.normalizeHardwareId(server.lockedDeviceId),
+        "expiresAtEpochMs" to server.expiresAtEpochMs.coerceAtLeast(0L).toString(),
       )
     return fields.joinToString("\n") { (k, v) ->
       "$k:${encodeBase64Url(v.toByteArray(StandardCharsets.UTF_8))}"
@@ -203,6 +209,7 @@ object ConfigCrypto {
       rawUri = rawLockedUri,
       country = map["country"].orEmpty(),
       lockedDeviceId = DeviceIdManager.normalizeHardwareId(map["lockedDeviceId"].orEmpty()),
+      expiresAtEpochMs = map["expiresAtEpochMs"]?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L,
       isCustom = isCustom,
       isLocked = true,
     )

@@ -522,19 +522,26 @@ object VpnLinkParser {
     server: VpnServer,
     locked: Boolean = false,
     lockedDeviceId: String = server.lockedDeviceId,
+    expiresAtEpochMs: Long = server.expiresAtEpochMs,
   ): String {
     val cleanDeviceId = DeviceIdManager.normalizeHardwareId(lockedDeviceId)
-    val shouldLock = server.isLocked || locked || cleanDeviceId.isNotEmpty()
+    val cleanExpiry = expiresAtEpochMs.coerceAtLeast(0L)
+    val shouldLock = server.isLocked || locked || cleanDeviceId.isNotEmpty() || cleanExpiry > 0L
     if (shouldLock) {
       return if (
         server.isLocked &&
           ConfigCrypto.isLockedUri(server.rawUri) &&
-          cleanDeviceId == DeviceIdManager.normalizeHardwareId(server.lockedDeviceId)
+          cleanDeviceId == DeviceIdManager.normalizeHardwareId(server.lockedDeviceId) &&
+          cleanExpiry == server.expiresAtEpochMs.coerceAtLeast(0L)
       ) {
         server.rawUri.trim()
       } else {
         ConfigCrypto.encryptServerToLink(
-          server.copy(lockedDeviceId = cleanDeviceId, isLocked = true)
+          server.copy(
+            lockedDeviceId = cleanDeviceId,
+            expiresAtEpochMs = cleanExpiry,
+            isLocked = true,
+          )
         )
       }
     }
@@ -948,6 +955,7 @@ object VpnLinkParser {
           put("rawUri", if (s.isLocked && !ConfigCrypto.isLockedUri(s.rawUri)) "" else s.rawUri)
           put("country", s.country)
           if (s.lockedDeviceId.isNotBlank()) put("lockedDeviceId", s.lockedDeviceId)
+          if (s.expiresAtEpochMs > 0L) put("expiresAtEpochMs", s.expiresAtEpochMs)
           put("isCustom", s.isCustom)
           put("isLocked", s.isLocked)
           if (s.latencyMs != null) put("latencyMs", s.latencyMs)
@@ -1010,6 +1018,7 @@ object VpnLinkParser {
                 rawUri = if (locked && !ConfigCrypto.isLockedUri(storedRawUri)) "" else storedRawUri,
                 country = o.optString("country", ""),
                 lockedDeviceId = DeviceIdManager.normalizeHardwareId(o.optString("lockedDeviceId", "")),
+                expiresAtEpochMs = o.optLong("expiresAtEpochMs", 0L).coerceAtLeast(0L),
                 isCustom = o.optBoolean("isCustom", false),
                 isLocked = locked,
                 latencyMs = if (o.has("latencyMs")) o.optLong("latencyMs") else null,

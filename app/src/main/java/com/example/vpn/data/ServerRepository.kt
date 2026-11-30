@@ -5,13 +5,16 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.vpn.core.XrayCoreAdapterImpl
+import com.example.vpn.crypto.ConfigCrypto
 import com.example.vpn.model.SshTunnelMode
+import com.example.vpn.model.VpnDnsPreset
 import com.example.vpn.model.VpnProtocol
 import com.example.vpn.model.VpnServer
 import com.example.vpn.parser.VpnLinkParser
@@ -66,6 +69,8 @@ class ServerRepository(private val context: Context) {
     private val KEY_REMOTE_VERSION = intPreferencesKey("remote_version")
     private val KEY_REMOTE_NOTICE = stringPreferencesKey("remote_notice")
     private val KEY_LAST_SEEN_VERSION = intPreferencesKey("last_seen_remote_version")
+    private val KEY_AUTO_SYNC_ON_LAUNCH = booleanPreferencesKey("auto_sync_on_launch")
+    private val KEY_DNS_PRESET = stringPreferencesKey("vpn_dns_preset")
   }
 
   private val httpClient: OkHttpClient =
@@ -101,6 +106,27 @@ class ServerRepository(private val context: Context) {
 
   val remoteNoticeFlow: Flow<String> =
     context.vpnDataStore.data.map { prefs -> prefs[KEY_REMOTE_NOTICE].orEmpty() }
+
+  val autoSyncOnLaunchFlow: Flow<Boolean> =
+    context.vpnDataStore.data.map { prefs -> prefs[KEY_AUTO_SYNC_ON_LAUNCH] ?: true }
+
+  val dnsPresetFlow: Flow<VpnDnsPreset> =
+    context.vpnDataStore.data.map { prefs ->
+      runCatching { VpnDnsPreset.valueOf(prefs[KEY_DNS_PRESET].orEmpty()) }
+        .getOrDefault(VpnDnsPreset.CLOUDFLARE)
+    }
+
+  suspend fun setAutoSyncOnLaunch(enabled: Boolean) {
+    context.vpnDataStore.edit { prefs -> prefs[KEY_AUTO_SYNC_ON_LAUNCH] = enabled }
+  }
+
+  suspend fun setDnsPreset(preset: VpnDnsPreset) {
+    context.vpnDataStore.edit { prefs -> prefs[KEY_DNS_PRESET] = preset.name }
+  }
+
+  suspend fun getDnsPreset(): VpnDnsPreset = dnsPresetFlow.first()
+
+  suspend fun isAutoSyncEnabled(): Boolean = autoSyncOnLaunchFlow.first()
 
   fun hasInternetConnectivity(): Boolean {
     return runCatching {
@@ -194,6 +220,9 @@ class ServerRepository(private val context: Context) {
         val currentDeviceId = DeviceIdManager.getDeviceId(context)
         val direct = VpnLinkParser.parseUri(uri, isCustom = true)
         if (direct != null) {
+          if (ConfigCrypto.isConfigExpired(direct)) {
+            error(ConfigCrypto.CONFIG_EXPIRED_ERROR)
+          }
           if (!DeviceIdManager.isAuthorizedForDevice(direct.lockedDeviceId, currentDeviceId)) {
             error(DeviceIdManager.DEVICE_MISMATCH_ERROR)
           }
@@ -202,8 +231,12 @@ class ServerRepository(private val context: Context) {
         }
         val batch = VpnLinkParser.parseServersPayload(uri).map { it.copy(isCustom = true) }
         if (batch.isNotEmpty()) {
+          val nonExpired = batch.filterNot { ConfigCrypto.isConfigExpired(it) }
+          if (nonExpired.isEmpty()) {
+            error(ConfigCrypto.CONFIG_EXPIRED_ERROR)
+          }
           val authorized =
-            batch.filter { DeviceIdManager.isAuthorizedForDevice(it.lockedDeviceId, currentDeviceId) }
+            nonExpired.filter { DeviceIdManager.isAuthorizedForDevice(it.lockedDeviceId, currentDeviceId) }
           if (authorized.isEmpty()) {
             error(DeviceIdManager.DEVICE_MISMATCH_ERROR)
           }
