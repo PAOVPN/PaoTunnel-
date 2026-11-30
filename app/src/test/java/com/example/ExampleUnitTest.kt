@@ -301,4 +301,18 @@ class ExampleUnitTest {
     assertEquals("🇯🇵", com.example.vpn.model.CountryFlagHelper.resolveFlagEmoji("", "Japan Fast 01"))
     assertEquals(null, com.example.vpn.model.CountryFlagHelper.resolveFlagEmoji("", "My Free Server"))
   }
+
+  @Test
+  fun serverRepository_convertsGitHubBlobUrlToRawUrl() {
+    assertEquals(
+      "https://raw.githubusercontent.com/PAOVPN/PAO-TM-VPN/main/pao_ads_v1.json",
+      com.example.vpn.data.ServerRepository.toRawGitHubUrl(
+        "https://github.com/PAOVPN/PAO-TM-VPN/blob/main/pao_ads_v1.json"
+      ),
+    )
+    assertEquals(
+      "https://raw.githubusercontent.com/PAOVPN/PAO-TM-VPN/main/pao_ads_v1.json",
+      com.example.vpn.data.ServerRepository.REMOTE_SERVERS_URL,
+    )
+  }
 }

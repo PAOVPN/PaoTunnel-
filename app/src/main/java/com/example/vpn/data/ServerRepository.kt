@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import okhttp3.CacheControl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
@@ -40,8 +41,22 @@ data class RemoteUpdateOutcome(
 class ServerRepository(private val context: Context) {
 
   companion object {
+    const val REMOTE_SERVERS_GITHUB_URL =
+      "https://github.com/PAOVPN/PAO-TM-VPN/blob/main/pao_ads_v1.json"
     const val REMOTE_SERVERS_URL =
-      "https://raw.githubusercontent.com/PAOVPN/PAO-TM-VPN/refs/heads/main/pao_ads_v1.json"
+      "https://raw.githubusercontent.com/PAOVPN/PAO-TM-VPN/main/pao_ads_v1.json"
+
+    fun toRawGitHubUrl(url: String): String {
+      val trimmed = url.trim()
+      val blobRegex = Regex("""^https?://github\.com/([^/]+)/([^/]+)/blob/(.+)$""")
+      val match = blobRegex.matchEntire(trimmed)
+      return if (match != null) {
+        val (owner, repo, branchAndPath) = match.destructured
+        "https://raw.githubusercontent.com/$owner/$repo/$branchAndPath"
+      } else {
+        trimmed
+      }
+    }
 
     private val KEY_REMOTE_SERVERS = stringPreferencesKey("remote_servers_json")
     private val KEY_CUSTOM_SERVERS = stringPreferencesKey("custom_servers_json")
@@ -100,11 +115,17 @@ class ServerRepository(private val context: Context) {
   suspend fun updateServersFromRemote(): Result<RemoteUpdateOutcome> =
     withContext(Dispatchers.IO) {
       runCatching {
+        val baseRawUrl = toRawGitHubUrl(REMOTE_SERVERS_URL)
+        val separator = if (baseRawUrl.contains("?")) "&" else "?"
+        val freshUrl = "$baseRawUrl${separator}t=${System.currentTimeMillis()}"
+
         val request =
           Request.Builder()
-            .url(REMOTE_SERVERS_URL)
+            .url(freshUrl)
+            .cacheControl(CacheControl.FORCE_NETWORK)
             .header("Accept", "application/json, text/plain, */*")
-            .header("Cache-Control", "no-cache")
+            .header("Cache-Control", "no-cache, no-store, must-revalidate")
+            .header("Pragma", "no-cache")
             .build()
 
         val body =
@@ -127,6 +148,8 @@ class ServerRepository(private val context: Context) {
           val previousSeenVersion = prefs[KEY_LAST_SEEN_VERSION] ?: 0
           isNewVersion = syncResult.version > 0 && syncResult.version > previousSeenVersion
 
+          // Remove all previously cached remote servers before inserting the fresh list
+          prefs.remove(KEY_REMOTE_SERVERS)
           prefs[KEY_REMOTE_SERVERS] = VpnLinkParser.toStorageJson(parsed)
           prefs[KEY_LAST_UPDATED_MS] = now
           prefs[KEY_REMOTE_VERSION] = syncResult.version

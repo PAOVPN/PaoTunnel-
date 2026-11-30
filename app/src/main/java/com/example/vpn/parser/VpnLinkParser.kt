@@ -94,6 +94,8 @@ object VpnLinkParser {
           val arrayKeys =
             listOf(
               "servers",
+              "server_list",
+              "serverList",
               "data",
               "list",
               "nodes",
@@ -102,6 +104,9 @@ object VpnLinkParser {
               "results",
               "ssh",
               "v2ray",
+              "vless",
+              "vmess",
+              "vpn",
               "links",
               "proxies",
             )
@@ -166,6 +171,8 @@ object VpnLinkParser {
           obj.optString("vmess"),
           obj.optString("ssh"),
           obj.optString("node"),
+          obj.optString("server"),
+          obj.optString("raw"),
         )
         .map { it.trim() }
         .firstOrNull { candidate ->
