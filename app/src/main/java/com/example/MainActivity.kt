@@ -2,7 +2,9 @@ package com.example
 
 import android.Manifest
 import android.app.Activity
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
@@ -13,9 +15,12 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -27,8 +32,13 @@ import com.example.ui.theme.PaoTunnelTheme
 
 class MainActivity : ComponentActivity() {
 
+  private val pendingIncomingIntent = mutableStateOf<Intent?>(null)
+
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    if (savedInstanceState == null) {
+      pendingIncomingIntent.value = intent
+    }
     enableEdgeToEdge(
       statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
       navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
@@ -39,6 +49,14 @@ class MainActivity : ComponentActivity() {
         val uiState by viewModel.uiState.collectAsStateWithLifecycle()
         val context = LocalContext.current
         val lifecycleOwner = LocalLifecycleOwner.current
+        val incomingIntent = pendingIncomingIntent.value
+
+        LaunchedEffect(incomingIntent) {
+          if (incomingIntent != null) {
+            handleIncomingConfigIntent(incomingIntent, viewModel)
+            pendingIncomingIntent.value = null
+          }
+        }
 
         DisposableEffect(lifecycleOwner, viewModel) {
           val observer = LifecycleEventObserver { _, event ->
@@ -131,6 +149,35 @@ class MainActivity : ComponentActivity() {
           onDismissAdminPasswordDialog = { viewModel.dismissAdminPasswordDialog() },
           onLockAdminMode = { viewModel.lockAdminMode() },
         )
+      }
+    }
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    setIntent(intent)
+    pendingIncomingIntent.value = intent
+  }
+
+  private fun handleIncomingConfigIntent(intent: Intent, viewModel: MainViewModel) {
+    if ((intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) {
+      return
+    }
+    when (intent.action) {
+      Intent.ACTION_VIEW -> {
+        val dataUri = intent.data ?: return
+        viewModel.importConfigFromUri(dataUri)
+      }
+      Intent.ACTION_SEND -> {
+        val streamUri = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+        if (streamUri != null) {
+          viewModel.importConfigFromUri(streamUri)
+        } else {
+          val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()
+          if (!sharedText.isNullOrBlank()) {
+            viewModel.importCustomServer(sharedText)
+          }
+        }
       }
     }
   }

@@ -457,4 +457,21 @@ class ExampleUnitTest {
     assertFalse(tracker.registerTap(5600L))
     assertTrue(tracker.registerTap(5800L))
   }
+
+  @Test
+  fun configUriReader_readsBoundedBytesStripsBomAndRejectsOversizedFiles() {
+    val bomPayload = "\uFEFF  paolock://abc123  \n"
+    val sanitized = com.example.vpn.parser.ConfigUriReader.sanitizeConfigText(bomPayload)
+    assertEquals("paolock://abc123", sanitized)
+
+    val smallStream = ByteArrayInputStream("paolock://xyz".toByteArray(StandardCharsets.UTF_8))
+    val readBytes =
+      com.example.vpn.parser.ConfigUriReader.readBoundedBytes(smallStream, maxBytes = 1024)
+    assertEquals("paolock://xyz", String(readBytes, StandardCharsets.UTF_8))
+
+    val oversizedStream = ByteArrayInputStream(ByteArray(2048) { 0x41 })
+    assertThrows(IllegalArgumentException::class.java) {
+      com.example.vpn.parser.ConfigUriReader.readBoundedBytes(oversizedStream, maxBytes = 1024)
+    }
+  }
 }

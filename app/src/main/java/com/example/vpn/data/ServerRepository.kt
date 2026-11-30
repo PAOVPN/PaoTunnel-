@@ -17,6 +17,8 @@ import com.example.vpn.model.SshTunnelMode
 import com.example.vpn.model.VpnDnsPreset
 import com.example.vpn.model.VpnProtocol
 import com.example.vpn.model.VpnServer
+import android.net.Uri
+import com.example.vpn.parser.ConfigUriReader
 import com.example.vpn.parser.VpnLinkParser
 import com.example.vpn.parser.XrayConfigBuilder
 import com.example.vpn.security.DeviceIdManager
@@ -245,6 +247,15 @@ class ServerRepository(private val context: Context) {
         }
         error("Invalid link or file. Please use a valid vless://, vmess://, ssh://, or paolock:// config.")
       }
+    }
+
+  suspend fun importConfigFromUri(uri: Uri): Result<VpnServer> =
+    withContext(Dispatchers.IO) {
+      val text =
+        ConfigUriReader.readTextFromUri(context, uri).getOrElse { err ->
+          return@withContext Result.failure(err)
+        }
+      addCustomServer(text)
     }
 
   suspend fun addSshServer(

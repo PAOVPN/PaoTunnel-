@@ -2,6 +2,7 @@ package com.example.ui
 
 import android.app.Application
 import android.content.Context
+import android.net.Uri
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -416,6 +417,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
   fun closeExportDialog() {
     transientState.update { it.copy(exportingServer = null) }
+  }
+
+  fun importConfigFromUri(uri: Uri) {
+    viewModelScope.launch {
+      repository
+        .importConfigFromUri(uri)
+        .onSuccess { server ->
+          val lockTag = if (server.isLocked) " (Locked)" else ""
+          transientState.update {
+            it.copy(
+              showImportDialog = false,
+              editingServer = null,
+              statusBannerMessage = "Imported ${server.protocol.displayName}$lockTag: ${server.name}",
+            )
+          }
+        }
+        .onFailure { error ->
+          val msg = error.message ?: "Unable to import selected config file."
+          val isDeviceMismatch = msg == DeviceIdManager.DEVICE_MISMATCH_ERROR
+          transientState.update {
+            it.copy(
+              hardwareLockError = if (isDeviceMismatch) msg else it.hardwareLockError,
+              statusBannerMessage = msg,
+            )
+          }
+        }
+    }
   }
 
   fun importCustomServer(rawLink: String) {

@@ -137,8 +137,8 @@ import com.example.vpn.model.VpnConnectionState
 import com.example.vpn.model.VpnDnsPreset
 import com.example.vpn.model.VpnProtocol
 import com.example.vpn.model.VpnServer
+import com.example.vpn.parser.ConfigUriReader
 import com.example.vpn.parser.VpnLinkParser
-import java.nio.charset.StandardCharsets
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -200,18 +200,11 @@ fun MainScreen(
       contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
       if (uri != null) {
-        val text =
-          runCatching {
-              context.contentResolver.openInputStream(uri)?.use { stream ->
-                stream.readBytes().toString(StandardCharsets.UTF_8)
-              }
-            }
-            .getOrNull()
-        if (!text.isNullOrBlank()) {
-          onImportLink(text)
-        } else {
-          onShowMessage("Selected config file is empty or unreadable.")
-        }
+        ConfigUriReader.readTextFromUri(context, uri)
+          .onSuccess { text -> onImportLink(text) }
+          .onFailure { err ->
+            onShowMessage(err.message ?: "Selected config file is empty or unreadable.")
+          }
       }
     }
 
