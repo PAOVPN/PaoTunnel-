@@ -139,7 +139,7 @@ class ServerRepository(private val context: Context) {
         val syncResult = VpnLinkParser.parseRemoteSyncPayload(body)
         val parsed = syncResult.servers
         if (parsed.isEmpty()) {
-          error("No valid VLESS, VMess, or SSH servers found in remote pao_ads_v1.json")
+          error("No valid VLESS, VMess, SSH, or paolock:// servers found in remote pao_ads_v1.json")
         }
 
         val now = System.currentTimeMillis()

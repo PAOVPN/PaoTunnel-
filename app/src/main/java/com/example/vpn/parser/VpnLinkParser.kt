@@ -121,6 +121,19 @@ object VpnLinkParser {
             }
           }
           if (!handled) {
+            // Fallback: inspect any JSONArray field in root (e.g. "paolock", "ads_servers", etc.)
+            val keys = root.keys()
+            while (keys.hasNext()) {
+              val arr = root.optJSONArray(keys.next())
+              if (arr != null) {
+                handled = true
+                for (i in 0 until arr.length()) {
+                  parseJsonArrayItem(arr.opt(i))?.let { results.add(it) }
+                }
+              }
+            }
+          }
+          if (!handled) {
             // Check if root itself is a single server object
             parseJsonObjectServer(root)?.let { results.add(it) }
           }
@@ -159,22 +172,40 @@ object VpnLinkParser {
         obj.optString("location"),
       )
 
-    // Case A: Object wraps a share link under url/link/config/uri/vless/vmess/ssh/node
-    val linkCandidate =
+    // Case A: Object wraps a share link (including paolock://) under any known or custom key
+    val prioritizedCandidates =
       listOf(
           obj.optString("url"),
           obj.optString("link"),
           obj.optString("uri"),
           obj.optString("config"),
           obj.optString("shareLink"),
+          obj.optString("paolock"),
+          obj.optString("locked"),
           obj.optString("vless"),
           obj.optString("vmess"),
           obj.optString("ssh"),
           obj.optString("node"),
           obj.optString("server"),
           obj.optString("raw"),
+          obj.optString("value"),
+          obj.optString("data"),
         )
         .map { it.trim() }
+    val allFieldValues =
+      buildList {
+        addAll(prioritizedCandidates)
+        val keys = obj.keys()
+        while (keys.hasNext()) {
+          val k = keys.next()
+          val v = obj.opt(k)
+          if (v is String) {
+            add(v.trim())
+          }
+        }
+      }
+    val linkCandidate =
+      allFieldValues
         .firstOrNull { candidate ->
           candidate.isNotEmpty() &&
             candidate != "null" &&

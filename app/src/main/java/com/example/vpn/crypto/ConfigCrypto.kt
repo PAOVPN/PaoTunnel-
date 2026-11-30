@@ -56,8 +56,12 @@ object ConfigCrypto {
     val trimmed = rawUri.trim()
     if (!isLockedUri(trimmed)) return null
 
-    // Ignore optional fragment remark if appended after #
-    val token = trimmed.substring(LOCKED_SCHEME.length).substringBefore('#').trim()
+    // Ignore optional fragment remark if appended after # and strip accidental line breaks/spaces
+    val token =
+      trimmed
+        .substring(LOCKED_SCHEME.length)
+        .substringBefore('#')
+        .replace(Regex("\\s+"), "")
     if (token.isEmpty()) return null
 
     return runCatching {
@@ -115,6 +119,7 @@ object ConfigCrypto {
         "slowDnsServerIp" to server.slowDnsServerIp,
         "slowDnsNameserver" to server.slowDnsNameserver,
         "slowDnsPublicKey" to server.slowDnsPublicKey,
+        "country" to server.country,
       )
     return fields.joinToString("\n") { (k, v) ->
       "$k:${encodeBase64Url(v.toByteArray(StandardCharsets.UTF_8))}"
@@ -194,6 +199,7 @@ object ConfigCrypto {
       slowDnsNameserver = map["slowDnsNameserver"].orEmpty(),
       slowDnsPublicKey = map["slowDnsPublicKey"].orEmpty(),
       rawUri = rawLockedUri,
+      country = map["country"].orEmpty(),
       isCustom = isCustom,
       isLocked = true,
     )

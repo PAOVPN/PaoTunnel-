@@ -315,4 +315,46 @@ class ExampleUnitTest {
       com.example.vpn.data.ServerRepository.REMOTE_SERVERS_URL,
     )
   }
+
+  @Test
+  fun vpnLinkParser_parsesPaolockUriAndLinePayload() {
+    val node1 =
+      com.example.vpn.model.VpnServer(
+        id = "pao-node-1",
+        name = "Thailand VIP",
+        protocol = com.example.vpn.model.VpnProtocol.VLESS,
+        address = "104.18.10.20",
+        port = 443,
+        uuid = "11111111-2222-3333-4444-555555555555",
+        country = "TH",
+      )
+    val node2 =
+      com.example.vpn.model.VpnServer(
+        id = "pao-node-2",
+        name = "Singapore SSH",
+        protocol = com.example.vpn.model.VpnProtocol.SSH,
+        address = "157.85.103.29",
+        port = 22,
+        username = "pao",
+        password = "secret",
+        country = "SG",
+      )
+    val locked1 = com.example.vpn.crypto.ConfigCrypto.encryptServerToLink(node1)
+    val locked2 = com.example.vpn.crypto.ConfigCrypto.encryptServerToLink(node2)
+
+    val singleParsed = com.example.vpn.parser.VpnLinkParser.parseUri(locked1, isCustom = false)!!
+    assertEquals("Thailand VIP", singleParsed.name)
+    assertEquals("🇹🇭", singleParsed.resolvedFlagEmoji)
+    assertTrue(singleParsed.isLocked)
+
+    val parsedList =
+      com.example.vpn.parser.VpnLinkParser.parseServersPayload("$locked1\n$locked2")
+    assertEquals(2, parsedList.size)
+    assertEquals("Thailand VIP", parsedList[0].name)
+    assertEquals("🇹🇭", parsedList[0].resolvedFlagEmoji)
+    assertTrue(parsedList[0].isLocked)
+    assertEquals("Singapore SSH", parsedList[1].name)
+    assertEquals("🇸🇬", parsedList[1].resolvedFlagEmoji)
+    assertTrue(parsedList[1].isLocked)
+  }
 }
