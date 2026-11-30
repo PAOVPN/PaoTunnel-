@@ -57,10 +57,14 @@ data class VpnServer(
   val slowDnsNameserver: String = "",
   val slowDnsPublicKey: String = "",
   val rawUri: String = "",
+  val country: String = "",
   val isCustom: Boolean = false,
   val isLocked: Boolean = false,
   val latencyMs: Long? = null,
 ) {
+  val resolvedFlagEmoji: String?
+    get() = CountryFlagHelper.resolveFlagEmoji(countryHint = country, serverName = name)
+
   val sshProxyDisplay: String
     get() = if (sshProxyHost.isNotBlank() && sshProxyPort > 0) "$sshProxyHost:$sshProxyPort" else ""
 

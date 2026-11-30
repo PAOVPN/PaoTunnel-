@@ -291,4 +291,14 @@ class ExampleUnitTest {
     assertEquals("02:30:00", com.example.vpn.data.VpnTimeManager.formatHms(1800L + 7200L))
     assertEquals("04:30:00", com.example.vpn.data.VpnTimeManager.formatHms(1800L + 7200L + 7200L))
   }
+
+  @Test
+  fun countryFlagHelper_resolvesIsoCodesNamesEmojisAndNullFallback() {
+    assertEquals("🇹🇭", com.example.vpn.model.CountryFlagHelper.resolveFlagEmoji("TH", "Server 1"))
+    assertEquals("🇸🇬", com.example.vpn.model.CountryFlagHelper.resolveFlagEmoji("SG", "Node"))
+    assertEquals("🇺🇸", com.example.vpn.model.CountryFlagHelper.resolveFlagEmoji("US", "Node"))
+    assertEquals("🇹🇭", com.example.vpn.model.CountryFlagHelper.resolveFlagEmoji("Thailand 🇹🇭", "Thailand"))
+    assertEquals("🇯🇵", com.example.vpn.model.CountryFlagHelper.resolveFlagEmoji("", "Japan Fast 01"))
+    assertEquals(null, com.example.vpn.model.CountryFlagHelper.resolveFlagEmoji("", "My Free Server"))
+  }
 }

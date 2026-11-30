@@ -144,6 +144,16 @@ object VpnLinkParser {
         obj.optString("serverName"),
       )
 
+    val rawCountry =
+      firstNonBlank(
+        obj.optString("countryCode"),
+        obj.optString("country_code"),
+        obj.optString("country"),
+        obj.optString("flag"),
+        obj.optString("region"),
+        obj.optString("location"),
+      )
+
     // Case A: Object wraps a share link under url/link/config/uri/vless/vmess/ssh/node
     val linkCandidate =
       listOf(
@@ -178,7 +188,7 @@ object VpnLinkParser {
             overrideName.isNotEmpty() -> overrideName
             else -> parsed.name
           }
-        return parsed.copy(name = finalName)
+        return parsed.copy(name = finalName, country = rawCountry.ifBlank { parsed.country })
       }
     }
 
@@ -247,7 +257,7 @@ object VpnLinkParser {
         slowDnsNameserver = slowDnsNs,
         slowDnsPublicKey = slowDnsKey,
         isCustom = false,
-      )
+      ).copy(country = rawCountry)
     }
 
     val address =
@@ -324,6 +334,7 @@ object VpnLinkParser {
       serviceName = serviceName,
       allowInsecure = obj.optBoolean("allowInsecure", false),
       rawUri = obj.toString(),
+      country = rawCountry,
       isCustom = false,
     )
   }
@@ -884,6 +895,7 @@ object VpnLinkParser {
           put("slowDnsNameserver", s.slowDnsNameserver)
           put("slowDnsPublicKey", s.slowDnsPublicKey)
           put("rawUri", if (s.isLocked && !ConfigCrypto.isLockedUri(s.rawUri)) "" else s.rawUri)
+          put("country", s.country)
           put("isCustom", s.isCustom)
           put("isLocked", s.isLocked)
           if (s.latencyMs != null) put("latencyMs", s.latencyMs)
@@ -944,6 +956,7 @@ object VpnLinkParser {
                 slowDnsNameserver = o.optString("slowDnsNameserver", ""),
                 slowDnsPublicKey = o.optString("slowDnsPublicKey", ""),
                 rawUri = if (locked && !ConfigCrypto.isLockedUri(storedRawUri)) "" else storedRawUri,
+                country = o.optString("country", ""),
                 isCustom = o.optBoolean("isCustom", false),
                 isLocked = locked,
                 latencyMs = if (o.has("latencyMs")) o.optLong("latencyMs") else null,

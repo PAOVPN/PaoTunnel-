@@ -105,6 +105,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -889,7 +890,7 @@ private fun ServerSelectorDropdown(
           verticalAlignment = Alignment.CenterVertically,
         ) {
           if (selectedServer != null) {
-            ProtocolBadge(protocol = selectedServer.protocol)
+            ServerFlagAvatar(server = selectedServer, size = 40.dp)
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
               Row(verticalAlignment = Alignment.CenterVertically) {
@@ -911,15 +912,19 @@ private fun ServerSelectorDropdown(
                   )
                 }
               }
-              Spacer(modifier = Modifier.height(2.dp))
-              Text(
-                text = selectedServer.homeDisplaySubtitle,
-                style = MaterialTheme.typography.labelSmall,
-                color = TextSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.testTag("selected_server_subtitle"),
-              )
+              Spacer(modifier = Modifier.height(3.dp))
+              Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                  text = selectedServer.homeDisplaySubtitle,
+                  style = MaterialTheme.typography.labelSmall,
+                  color = TextSecondary,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                  modifier = Modifier.weight(1f, fill = false).testTag("selected_server_subtitle"),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                ProtocolBadge(protocol = selectedServer.protocol)
+              }
             }
             if (selectedServer.latencyMs != null) {
               LatencyPill(latencyMs = selectedServer.latencyMs)
@@ -1014,7 +1019,7 @@ private fun ServerSelectorDropdown(
                   modifier = Modifier.fillMaxWidth(),
                   verticalAlignment = Alignment.CenterVertically,
                 ) {
-                  ProtocolBadge(protocol = server.protocol)
+                  ServerFlagAvatar(server = server, size = 36.dp)
                   Spacer(modifier = Modifier.width(10.dp))
                   Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1036,13 +1041,19 @@ private fun ServerSelectorDropdown(
                         )
                       }
                     }
-                    Text(
-                      text = server.homeDisplaySubtitle,
-                      style = MaterialTheme.typography.labelSmall,
-                      color = TextMuted,
-                      maxLines = 1,
-                      overflow = TextOverflow.Ellipsis,
-                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                      Text(
+                        text = server.homeDisplaySubtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                      )
+                      Spacer(modifier = Modifier.width(6.dp))
+                      ProtocolBadge(protocol = server.protocol)
+                    }
                   }
                   if (server.latencyMs != null) {
                     LatencyPill(latencyMs = server.latencyMs)
@@ -1154,6 +1165,43 @@ private fun ServerSelectorDropdown(
 }
 
 @Composable
+private fun ServerFlagAvatar(server: VpnServer, size: Dp) {
+  val flagEmoji = remember(server.country, server.name) { server.resolvedFlagEmoji }
+  val borderColor =
+    when (server.protocol) {
+      VpnProtocol.VLESS -> CyanPulse.copy(alpha = 0.40f)
+      VpnProtocol.VMESS -> EmeraldShield.copy(alpha = 0.40f)
+      VpnProtocol.SSH -> AmberConnecting.copy(alpha = 0.40f)
+    }
+
+  Box(
+    modifier =
+      Modifier.size(size)
+        .clip(CircleShape)
+        .background(ElevatedSlateCard)
+        .border(1.dp, borderColor, CircleShape)
+        .testTag("server_flag_avatar"),
+    contentAlignment = Alignment.Center,
+  ) {
+    if (flagEmoji != null) {
+      Text(
+        text = flagEmoji,
+        fontSize = if (size >= 40.dp) 20.sp else 18.sp,
+        modifier = Modifier.testTag("server_flag_emoji"),
+      )
+    } else {
+      Icon(
+        imageVector = Icons.Rounded.Public,
+        contentDescription = "Global server",
+        tint = CyanPulse,
+        modifier =
+          Modifier.size(if (size >= 40.dp) 21.dp else 19.dp).testTag("server_globe_icon"),
+      )
+    }
+  }
+}
+
+@Composable
 private fun ProtocolBadge(protocol: VpnProtocol) {
   val fg =
     when (protocol) {
@@ -1164,14 +1212,14 @@ private fun ProtocolBadge(protocol: VpnProtocol) {
   val bg = fg.copy(alpha = 0.16f)
   Box(
     modifier =
-      Modifier.clip(RoundedCornerShape(8.dp))
+      Modifier.clip(RoundedCornerShape(6.dp))
         .background(bg)
-        .border(1.dp, fg.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
-        .padding(horizontal = 8.dp, vertical = 4.dp)
+        .border(1.dp, fg.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
+        .padding(horizontal = 6.dp, vertical = 2.dp)
   ) {
     Text(
       text = protocol.displayName.uppercase(),
-      style = MaterialTheme.typography.labelSmall,
+      style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
       color = fg,
     )
   }
