@@ -357,4 +357,11 @@ class ExampleUnitTest {
     assertEquals("🇸🇬", parsedList[1].resolvedFlagEmoji)
     assertTrue(parsedList[1].isLocked)
   }
+
+  @Test
+  fun unityAdsManager_configuresGameIdPlacementAndTestMode() {
+    assertEquals("800460281", com.example.vpn.ads.UnityAdsManager.UNITY_GAME_ID)
+    assertEquals("Rewarded_Android", com.example.vpn.ads.UnityAdsManager.REWARDED_PLACEMENT_ID)
+    assertTrue(com.example.vpn.ads.UnityAdsManager.TEST_MODE)
+  }
 }

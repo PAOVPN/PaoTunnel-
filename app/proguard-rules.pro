@@ -64,3 +64,9 @@
 -dontwarn com.startapp.**
 -keepattributes Exceptions,InnerClasses,Signature,Deprecated,SourceFile,LineNumberTable,*Annotation*,EnclosingMethod
 
+# Unity Ads SDK
+-keepattributes SourceFile,LineNumberTable
+-keep class com.unity3d.ads.** { *; }
+-keep class com.unity3d.services.** { *; }
+-dontwarn com.unity3d.**
+

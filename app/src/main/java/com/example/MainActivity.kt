@@ -27,6 +27,7 @@ import com.example.ui.MainScreen
 import com.example.ui.MainViewModel
 import com.example.ui.theme.PaoTunnelTheme
 import com.example.vpn.ads.StartIoAdManager
+import com.example.vpn.ads.UnityAdsManager
 import com.example.vpn.data.VpnTimeManager
 import com.startapp.sdk.adsbase.StartAppAd
 import kotlinx.coroutines.delay
@@ -40,6 +41,7 @@ class MainActivity : ComponentActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    UnityAdsManager.initializeAndPreload(this)
     StartIoAdManager.initialize(this)
     lifecycleScope.launch {
       delay(2000L)
@@ -109,8 +111,7 @@ class MainActivity : ComponentActivity() {
           }
         }
 
-        val triggerWatchAd: () -> Unit = {
-          adLoadCancelled = false
+        val showStartIoFallback: () -> Unit = {
           StartIoAdManager.showOrLoadRewardedVideo(
             activity = this@MainActivity,
             preloadedAd = rewardedVideo,
@@ -119,6 +120,16 @@ class MainActivity : ComponentActivity() {
             onRewardEarned = { viewModel.grantRewardedAdTime(VpnTimeManager.REWARD_AD_SECONDS) },
             onAdFailedToast = { _ -> },
             isCancelled = { adLoadCancelled },
+          )
+        }
+
+        val triggerWatchAd: () -> Unit = {
+          adLoadCancelled = false
+          UnityAdsManager.showRewardedAdOrFallback(
+            activity = this@MainActivity,
+            onLoadingChanged = { loading -> viewModel.setRewardedAdLoading(loading) },
+            onRewardEarned = { viewModel.grantRewardedAdTime(VpnTimeManager.REWARD_AD_SECONDS) },
+            onFallbackToStartIo = showStartIoFallback,
           )
         }
 
