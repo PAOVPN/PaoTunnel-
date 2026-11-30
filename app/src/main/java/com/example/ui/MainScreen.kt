@@ -65,6 +65,7 @@ import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.NetworkCheck
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Tune
@@ -131,6 +132,7 @@ import com.example.ui.theme.SpaceGroteskFamily
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.vpn.crypto.ConfigCrypto
 import com.example.vpn.model.SshTunnelMode
 import com.example.vpn.model.TrafficStats
 import com.example.vpn.model.VpnConnectionState
@@ -377,6 +379,21 @@ fun MainScreen(
           onDeleteCustomServer = onDeleteCustomServer,
           onOpenDeviceIdDialog = { showDeviceIdDialog = true },
         )
+
+        val activeVipServer =
+          runtime.activeServerId?.let { activeId -> uiState.servers.firstOrNull { it.id == activeId } }
+            ?: uiState.selectedServer
+        val vipExpiryEpochMs = activeVipServer?.expiresAtEpochMs ?: 0L
+        AnimatedVisibility(
+          visible = vipExpiryEpochMs > 0L,
+          enter = fadeIn(),
+          exit = fadeOut(),
+        ) {
+          VipExpirationBadge(
+            expiresAtEpochMs = vipExpiryEpochMs,
+            modifier = Modifier.padding(top = 10.dp),
+          )
+        }
 
         // Error or preview core info pill
         AnimatedVisibility(
@@ -821,6 +838,81 @@ private fun RemoteNoticeMarqueeBanner(
           Modifier.weight(1f)
             .basicMarquee(iterations = Int.MAX_VALUE, velocity = 42.dp)
             .testTag("remote_notice_text"),
+      )
+    }
+  }
+}
+
+@Composable
+private fun VipExpirationBadge(
+  expiresAtEpochMs: Long,
+  modifier: Modifier = Modifier,
+) {
+  var nowMs by remember(expiresAtEpochMs) { mutableLongStateOf(System.currentTimeMillis()) }
+
+  LaunchedEffect(expiresAtEpochMs) {
+    while (true) {
+      nowMs = System.currentTimeMillis()
+      delay(1_000L)
+    }
+  }
+
+  val status = ConfigCrypto.formatVipRemaining(expiresAtEpochMs, nowMs) ?: return
+  val iconTint =
+    when {
+      status.isExpired -> CoralDisconnect
+      status.isExpiringSoon -> AmberConnecting
+      else -> EmeraldShield
+    }
+  val borderColor =
+    when {
+      status.isExpired -> CoralDisconnect.copy(alpha = 0.65f)
+      status.isExpiringSoon -> CoralDisconnect.copy(alpha = 0.55f)
+      else -> EmeraldShield.copy(alpha = 0.42f)
+    }
+  val backgroundBrush =
+    if (status.isExpiringSoon) {
+      Brush.horizontalGradient(
+        colors = listOf(AmberConnecting.copy(alpha = 0.2f), CoralDisconnect.copy(alpha = 0.22f))
+      )
+    } else {
+      Brush.horizontalGradient(
+        colors = listOf(EmeraldShield.copy(alpha = 0.14f), CyanPulse.copy(alpha = 0.10f))
+      )
+    }
+
+  Box(
+    modifier =
+      modifier
+        .fillMaxWidth()
+        .clip(RoundedCornerShape(12.dp))
+        .background(backgroundBrush)
+        .border(1.dp, borderColor, RoundedCornerShape(12.dp))
+        .padding(horizontal = 12.dp, vertical = 9.dp)
+        .testTag("vip_expiration_badge"),
+  ) {
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.Center,
+      modifier = Modifier.fillMaxWidth(),
+    ) {
+      Icon(
+        imageVector = if (status.isExpiringSoon) Icons.Rounded.WarningAmber else Icons.Rounded.Schedule,
+        contentDescription = "VIP Expiration",
+        tint = iconTint,
+        modifier = Modifier.size(17.dp),
+      )
+      Spacer(modifier = Modifier.width(8.dp))
+      Text(
+        text = status.text,
+        style = MaterialTheme.typography.labelMedium.copy(
+          fontFamily = JetBrainsMonoFamily,
+          fontWeight = FontWeight.SemiBold,
+        ),
+        color = if (status.isExpiringSoon) CoralDisconnect else EmeraldShield,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.testTag("vip_expiration_text"),
       )
     }
   }

@@ -474,4 +474,28 @@ class ExampleUnitTest {
       com.example.vpn.parser.ConfigUriReader.readBoundedBytes(oversizedStream, maxBytes = 1024)
     }
   }
+
+  @Test
+  fun configCrypto_formatsVipRemainingAndFlagsUnder24Hours() {
+    assertEquals(null, com.example.vpn.crypto.ConfigCrypto.formatVipRemaining(0L, 1_000_000L))
+
+    val nowMs = 1_700_000_000_000L
+    val duration29d14h30m = ((29L * 24L + 14L) * 60L + 30L) * 60_000L
+    val normalStatus =
+      com.example.vpn.crypto.ConfigCrypto.formatVipRemaining(nowMs + duration29d14h30m, nowMs)!!
+    assertEquals("VIP Expires in: 29d 14h 30m", normalStatus.text)
+    assertFalse(normalStatus.isExpiringSoon)
+    assertFalse(normalStatus.isExpired)
+
+    val duration12h15m = (12L * 60L + 15L) * 60_000L
+    val warningStatus =
+      com.example.vpn.crypto.ConfigCrypto.formatVipRemaining(nowMs + duration12h15m, nowMs)!!
+    assertEquals("VIP Expires in: 12h 15m • Renew soon", warningStatus.text)
+    assertTrue(warningStatus.isExpiringSoon)
+    assertFalse(warningStatus.isExpired)
+
+    val expiredStatus = com.example.vpn.crypto.ConfigCrypto.formatVipRemaining(nowMs - 5_000L, nowMs)!!
+    assertTrue(expiredStatus.isExpiringSoon)
+    assertTrue(expiredStatus.isExpired)
+  }
 }

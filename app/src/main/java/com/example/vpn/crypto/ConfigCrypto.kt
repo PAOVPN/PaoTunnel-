@@ -21,10 +21,17 @@ object ConfigCrypto {
   const val LOCKED_SCHEME = "paolock://"
   const val CONFIG_EXPIRED_ERROR =
     "This VIP config has expired. Please contact the seller for a renewal."
+  const val EXPIRING_SOON_THRESHOLD_MS = 24L * 60L * 60L * 1000L
   private const val VERSION_BYTE: Byte = 0x01
   private const val IV_LENGTH = 12
   private const val TAG_BITS = 128
   private const val TRANSFORMATION = "AES/GCM/NoPadding"
+
+  data class VipRemainingStatus(
+    val text: String,
+    val isExpiringSoon: Boolean,
+    val isExpired: Boolean,
+  )
 
   private val secureRandom = SecureRandom()
 
@@ -41,6 +48,47 @@ object ConfigCrypto {
 
   fun isConfigExpired(server: VpnServer, nowMs: Long = System.currentTimeMillis()): Boolean =
     server.expiresAtEpochMs > 0L && nowMs > server.expiresAtEpochMs
+
+  fun formatVipRemaining(
+    expiresAtEpochMs: Long,
+    nowMs: Long = System.currentTimeMillis(),
+  ): VipRemainingStatus? {
+    if (expiresAtEpochMs <= 0L) return null
+    val remainingMs = expiresAtEpochMs - nowMs
+    if (remainingMs <= 0L) {
+      return VipRemainingStatus(
+        text = "VIP Expired — Contact seller to renew",
+        isExpiringSoon = true,
+        isExpired = true,
+      )
+    }
+
+    val totalSeconds = remainingMs / 1000L
+    val days = totalSeconds / 86_400L
+    val hours = (totalSeconds % 86_400L) / 3_600L
+    val minutes = (totalSeconds % 3_600L) / 60L
+    val seconds = totalSeconds % 60L
+
+    val countdown =
+      when {
+        days > 0L -> "${days}d ${hours}h ${minutes}m"
+        hours > 0L -> "${hours}h ${minutes}m"
+        minutes > 0L -> "${minutes}m ${seconds}s"
+        else -> "${seconds}s"
+      }
+    val expiringSoon = remainingMs < EXPIRING_SOON_THRESHOLD_MS
+    val label =
+      if (expiringSoon) {
+        "VIP Expires in: $countdown • Renew soon"
+      } else {
+        "VIP Expires in: $countdown"
+      }
+    return VipRemainingStatus(
+      text = label,
+      isExpiringSoon = expiringSoon,
+      isExpired = false,
+    )
+  }
 
   fun encryptServerToLink(server: VpnServer): String {
     val payloadBytes = serializeServerFields(server).toByteArray(StandardCharsets.UTF_8)
