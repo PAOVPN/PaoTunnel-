@@ -21,6 +21,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.ui.MainScreen
 import com.example.ui.MainViewModel
@@ -28,6 +29,8 @@ import com.example.ui.theme.PaoTunnelTheme
 import com.example.vpn.ads.StartIoAdManager
 import com.example.vpn.data.VpnTimeManager
 import com.startapp.sdk.adsbase.StartAppAd
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
@@ -38,10 +41,15 @@ class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     StartIoAdManager.initialize(this)
-    rewardedVideo =
-      StartIoAdManager.createAndPreloadRewardedVideo(this) {
-        latestViewModel?.grantRewardedAdTime(VpnTimeManager.REWARD_AD_SECONDS)
+    lifecycleScope.launch {
+      delay(2000L)
+      if (!isFinishing && !isDestroyed && rewardedVideo == null) {
+        rewardedVideo =
+          StartIoAdManager.createAndPreloadRewardedVideo(this@MainActivity) {
+            latestViewModel?.grantRewardedAdTime(VpnTimeManager.REWARD_AD_SECONDS)
+          }
       }
+    }
     enableEdgeToEdge(
       statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
       navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),

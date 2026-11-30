@@ -79,18 +79,17 @@ object StartIoAdManager {
       }
     }
 
-    val currentAd = preloadedAd ?: StartAppAd(activity).also(onAdInstanceUpdated)
-    currentAd.setVideoListener { grantRewardOnce() }
-
     val fallbackStarted = AtomicBoolean(false)
-    fun triggerInterstitialFallback() {
+    fun triggerInterstitialFallback(rewardedError: String?) {
       if (!fallbackStarted.compareAndSet(false, true)) return
       if (isCancelled() || activity.isFinishing || activity.isDestroyed) {
         activity.runOnUiThread { onLoadingChanged(false) }
         return
       }
+      activity.runOnUiThread { onLoadingChanged(true) }
       showInterstitialFallback(
         activity = activity,
+        rewardedError = rewardedError,
         onLoadingChanged = onLoadingChanged,
         onRewardEarned = { grantRewardOnce() },
         onAdFailedToast = onAdFailedToast,
@@ -105,37 +104,47 @@ object StartIoAdManager {
         return
       }
       activity.runOnUiThread { onLoadingChanged(false) }
-      adToShow.showAd(
-        object : AdDisplayListener {
-          override fun adHidden(ad: Ad) {
-            activity.runOnUiThread { onLoadingChanged(false) }
-            preloadNext()
-          }
-
-          override fun adDisplayed(ad: Ad) = Unit
-
-          override fun adClicked(ad: Ad) = Unit
-
-          override fun adNotDisplayed(ad: Ad) {
-            activity.runOnUiThread {
-              Toast.makeText(activity, "Ad Error: ${ad.errorMessage}", Toast.LENGTH_LONG).show()
-              onLoadingChanged(true)
-            }
-            if (!rewardGranted.get()) {
-              triggerInterstitialFallback()
-            } else {
+      val displayEventSeen = AtomicBoolean(false)
+      val shown =
+        adToShow.showAd(
+          object : AdDisplayListener {
+            override fun adHidden(ad: Ad) {
+              displayEventSeen.set(true)
               activity.runOnUiThread { onLoadingChanged(false) }
               preloadNext()
             }
+
+            override fun adDisplayed(ad: Ad) {
+              displayEventSeen.set(true)
+            }
+
+            override fun adClicked(ad: Ad) = Unit
+
+            override fun adNotDisplayed(ad: Ad) {
+              displayEventSeen.set(true)
+              if (!rewardGranted.get()) {
+                triggerInterstitialFallback(ad.errorMessage)
+              } else {
+                activity.runOnUiThread { onLoadingChanged(false) }
+                preloadNext()
+              }
+            }
           }
-        }
-      )
+        )
+      if (!shown && !displayEventSeen.get() && !rewardGranted.get()) {
+        triggerInterstitialFallback("Rewarded ad not ready to display")
+      }
     }
 
-    if (currentAd.isReady) {
-      showLoadedRewarded(currentAd)
+    val preloadedReady = preloadedAd?.takeIf { it.isReady }
+    if (preloadedReady != null) {
+      preloadedReady.setVideoListener { grantRewardOnce() }
+      showLoadedRewarded(preloadedReady)
       return
     }
+
+    val currentAd = StartAppAd(activity).also(onAdInstanceUpdated)
+    currentAd.setVideoListener { grantRewardOnce() }
 
     activity.runOnUiThread { onLoadingChanged(true) }
     currentAd.loadAd(
@@ -146,12 +155,7 @@ object StartIoAdManager {
         }
 
         override fun onFailedToReceiveAd(ad: Ad?) {
-          val errorText = "Ad Error: ${ad?.errorMessage}"
-          activity.runOnUiThread {
-            Toast.makeText(activity, errorText, Toast.LENGTH_LONG).show()
-          }
-          onAdFailedToast(errorText)
-          triggerInterstitialFallback()
+          triggerInterstitialFallback(ad?.errorMessage)
         }
       },
     )
@@ -159,6 +163,7 @@ object StartIoAdManager {
 
   private fun showInterstitialFallback(
     activity: Activity,
+    rewardedError: String?,
     onLoadingChanged: (Boolean) -> Unit,
     onRewardEarned: () -> Unit,
     onAdFailedToast: (String) -> Unit,
@@ -168,9 +173,15 @@ object StartIoAdManager {
     val interstitialAd = StartAppAd(activity)
     val terminalHandled = AtomicBoolean(false)
 
-    fun finishWithError(rawError: String?) {
+    fun finishWithError(fallbackError: String?) {
       if (terminalHandled.compareAndSet(false, true)) {
-        val message = "Ad Error: $rawError"
+        val reason =
+          listOfNotNull(
+              fallbackError?.takeIf { it.isNotBlank() },
+              rewardedError?.takeIf { it.isNotBlank() },
+            )
+            .firstOrNull()
+        val message = if (reason != null) "Ad Error: $reason" else AD_UNAVAILABLE_MESSAGE
         activity.runOnUiThread {
           onLoadingChanged(false)
           Toast.makeText(activity, message, Toast.LENGTH_LONG).show()
@@ -189,27 +200,36 @@ object StartIoAdManager {
             return
           }
           activity.runOnUiThread { onLoadingChanged(false) }
-          interstitialAd.showAd(
-            object : AdDisplayListener {
-              override fun adHidden(ad: Ad) {
-                if (terminalHandled.compareAndSet(false, true)) {
-                  activity.runOnUiThread {
-                    onLoadingChanged(false)
-                    onRewardEarned()
+          val displayEventSeen = AtomicBoolean(false)
+          val shown =
+            interstitialAd.showAd(
+              object : AdDisplayListener {
+                override fun adHidden(ad: Ad) {
+                  displayEventSeen.set(true)
+                  if (terminalHandled.compareAndSet(false, true)) {
+                    activity.runOnUiThread {
+                      onLoadingChanged(false)
+                      onRewardEarned()
+                    }
+                    onFinished()
                   }
-                  onFinished()
+                }
+
+                override fun adDisplayed(ad: Ad) {
+                  displayEventSeen.set(true)
+                }
+
+                override fun adClicked(ad: Ad) = Unit
+
+                override fun adNotDisplayed(ad: Ad) {
+                  displayEventSeen.set(true)
+                  finishWithError(ad.errorMessage)
                 }
               }
-
-              override fun adDisplayed(ad: Ad) = Unit
-
-              override fun adClicked(ad: Ad) = Unit
-
-              override fun adNotDisplayed(ad: Ad) {
-                finishWithError(ad.errorMessage)
-              }
-            }
-          )
+            )
+          if (!shown && !displayEventSeen.get()) {
+            finishWithError("Interstitial ad could not be displayed")
+          }
         }
 
         override fun onFailedToReceiveAd(ad: Ad?) {
