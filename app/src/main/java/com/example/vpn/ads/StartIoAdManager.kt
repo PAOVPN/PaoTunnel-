@@ -24,7 +24,6 @@ object StartIoAdManager {
       StartAppSDK.initParams(appContext, START_IO_APP_ID)
         .setReturnAdsEnabled(false)
         .init()
-      StartAppSDK.setTestAdsEnabled(true)
     }
   }
 
