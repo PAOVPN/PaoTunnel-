@@ -102,6 +102,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -1184,9 +1187,17 @@ private fun ServerFlagAvatar(server: VpnServer, size: Dp) {
     contentAlignment = Alignment.Center,
   ) {
     if (flagEmoji != null) {
+      val emojiSize = if (size >= 40.dp) 20.sp else 18.sp
       Text(
         text = flagEmoji,
-        fontSize = if (size >= 40.dp) 20.sp else 18.sp,
+        style =
+          TextStyle(
+            fontFamily = FontFamily.Default,
+            fontSize = emojiSize,
+            lineHeight = emojiSize,
+            textAlign = TextAlign.Center,
+            platformStyle = PlatformTextStyle(includeFontPadding = false),
+          ),
         modifier = Modifier.testTag("server_flag_emoji"),
       )
     } else {
