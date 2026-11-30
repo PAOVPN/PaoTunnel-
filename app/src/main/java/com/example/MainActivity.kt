@@ -21,37 +21,20 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.ui.MainScreen
 import com.example.ui.MainViewModel
 import com.example.ui.theme.PaoTunnelTheme
-import com.example.vpn.ads.StartIoAdManager
 import com.example.vpn.ads.UnityAdsManager
 import com.example.vpn.data.VpnTimeManager
-import com.startapp.sdk.adsbase.StartAppAd
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
-  private var rewardedVideo: StartAppAd? = null
   @Volatile private var adLoadCancelled: Boolean = false
-  private var latestViewModel: MainViewModel? = null
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     UnityAdsManager.initializeAndPreload(this)
-    StartIoAdManager.initialize(this)
-    lifecycleScope.launch {
-      delay(2000L)
-      if (!isFinishing && !isDestroyed && rewardedVideo == null) {
-        rewardedVideo =
-          StartIoAdManager.createAndPreloadRewardedVideo(this@MainActivity) {
-            latestViewModel?.grantRewardedAdTime(VpnTimeManager.REWARD_AD_SECONDS)
-          }
-      }
-    }
     enableEdgeToEdge(
       statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
       navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
@@ -59,7 +42,6 @@ class MainActivity : ComponentActivity() {
     setContent {
       PaoTunnelTheme {
         val viewModel: MainViewModel = viewModel()
-        latestViewModel = viewModel
         val uiState by viewModel.uiState.collectAsStateWithLifecycle()
         val context = LocalContext.current
         val lifecycleOwner = LocalLifecycleOwner.current
@@ -111,25 +93,16 @@ class MainActivity : ComponentActivity() {
           }
         }
 
-        val showStartIoFallback: () -> Unit = {
-          StartIoAdManager.showOrLoadRewardedVideo(
-            activity = this@MainActivity,
-            preloadedAd = rewardedVideo,
-            onAdInstanceUpdated = { updated -> rewardedVideo = updated },
-            onLoadingChanged = { loading -> viewModel.setRewardedAdLoading(loading) },
-            onRewardEarned = { viewModel.grantRewardedAdTime(VpnTimeManager.REWARD_AD_SECONDS) },
-            onAdFailedToast = { _ -> },
-            isCancelled = { adLoadCancelled },
-          )
-        }
-
         val triggerWatchAd: () -> Unit = {
           adLoadCancelled = false
-          UnityAdsManager.showRewardedAdOrFallback(
+          UnityAdsManager.showOrLoadRewardedAd(
             activity = this@MainActivity,
             onLoadingChanged = { loading -> viewModel.setRewardedAdLoading(loading) },
             onRewardEarned = { viewModel.grantRewardedAdTime(VpnTimeManager.REWARD_AD_SECONDS) },
-            onFallbackToStartIo = showStartIoFallback,
+            onErrorToast = { errorMessage ->
+              Toast.makeText(this@MainActivity, errorMessage, Toast.LENGTH_LONG).show()
+            },
+            isCancelled = { adLoadCancelled },
           )
         }
 
@@ -143,6 +116,7 @@ class MainActivity : ComponentActivity() {
           onWatchAdClick = triggerWatchAd,
           onCancelAdLoading = {
             adLoadCancelled = true
+            UnityAdsManager.cancelPendingShow()
             viewModel.setRewardedAdLoading(false)
           },
           onOpenImportDialog = { viewModel.openImportDialog() },

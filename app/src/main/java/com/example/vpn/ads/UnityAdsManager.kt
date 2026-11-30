@@ -9,6 +9,7 @@ import com.unity3d.ads.IUnityAdsLoadListener
 import com.unity3d.ads.IUnityAdsShowListener
 import com.unity3d.ads.UnityAds
 import com.unity3d.ads.UnityAdsShowOptions
+import java.lang.ref.WeakReference
 import java.util.concurrent.atomic.AtomicBoolean
 
 object UnityAdsManager {
@@ -17,12 +18,32 @@ object UnityAdsManager {
   const val REWARDED_PLACEMENT_ID = "Rewarded_Android"
   const val TEST_MODE = false
   private const val FAILED_RELOAD_DELAY_MS = 5000L
+  private const val USER_LOAD_TIMEOUT_MS = 15000L
+
+  private data class PendingShowRequest(
+    val activityRef: WeakReference<Activity>,
+    val onLoadingChanged: (Boolean) -> Unit,
+    val onRewardEarned: () -> Unit,
+    val onErrorToast: (String) -> Unit,
+    val isCancelled: () -> Boolean,
+  )
 
   private val isInitializing = AtomicBoolean(false)
   private val isLoadingAd = AtomicBoolean(false)
   private val isAdReady = AtomicBoolean(false)
-  private val mainHandler = Handler(Looper.getMainLooper())
+  private val mainHandler: Handler by lazy { Handler(Looper.getMainLooper()) }
   private var pendingReloadRunnable: Runnable? = null
+  private var pendingTimeoutRunnable: Runnable? = null
+  private var pendingShowRequest: PendingShowRequest? = null
+
+  @Volatile var lastErrorMessage: String? = null
+    private set
+
+  internal fun formatUnityError(stage: String, errorCode: String?, message: String?): String {
+    val cleanCode = errorCode?.takeIf { it.isNotBlank() } ?: "UNKNOWN"
+    val cleanMessage = message?.takeIf { it.isNotBlank() } ?: "No details provided"
+    return "Unity $stage Error [$cleanCode]: $cleanMessage"
+  }
 
   fun initializeAndPreload(context: Context) {
     val appContext = context.applicationContext
@@ -42,7 +63,8 @@ object UnityAdsManager {
           object : IUnityAdsInitializationListener {
             override fun onInitializationComplete() {
               isInitializing.set(false)
-              preloadRewardedAd()
+              lastErrorMessage = null
+              mainHandler.post { preloadRewardedAd(forceNow = pendingShowRequest != null) }
             }
 
             override fun onInitializationFailed(
@@ -51,19 +73,31 @@ object UnityAdsManager {
             ) {
               isInitializing.set(false)
               isAdReady.set(false)
+              val errorMsg = formatUnityError("Init", error?.name, message)
+              lastErrorMessage = errorMsg
+              mainHandler.post { notifyPendingFailure(errorMsg) }
             }
           },
         )
       }
-      .onFailure {
+      .onFailure { throwable ->
         isInitializing.set(false)
         isAdReady.set(false)
+        val errorMsg = formatUnityError("Init", throwable.javaClass.simpleName, throwable.message)
+        lastErrorMessage = errorMsg
+        mainHandler.post { notifyPendingFailure(errorMsg) }
       }
   }
 
-  fun preloadRewardedAd() {
+  fun preloadRewardedAd(forceNow: Boolean = false) {
     if (!UnityAds.isInitialized) return
     if (isAdReady.get()) return
+
+    if (forceNow) {
+      pendingReloadRunnable?.let { mainHandler.removeCallbacks(it) }
+      pendingReloadRunnable = null
+    }
+
     if (!isLoadingAd.compareAndSet(false, true)) return
 
     pendingReloadRunnable?.let { mainHandler.removeCallbacks(it) }
@@ -76,6 +110,8 @@ object UnityAdsManager {
             override fun onUnityAdsAdLoaded(placementId: String?) {
               isLoadingAd.set(false)
               isAdReady.set(true)
+              lastErrorMessage = null
+              mainHandler.post { fulfillPendingShowIfReady() }
             }
 
             override fun onUnityAdsFailedToLoad(
@@ -85,15 +121,21 @@ object UnityAdsManager {
             ) {
               isLoadingAd.set(false)
               isAdReady.set(false)
+              val errorMsg = formatUnityError("Load", error?.name, message)
+              lastErrorMessage = errorMsg
               scheduleAutoReload()
+              mainHandler.post { notifyPendingFailure(errorMsg) }
             }
           },
         )
       }
-      .onFailure {
+      .onFailure { throwable ->
         isLoadingAd.set(false)
         isAdReady.set(false)
+        val errorMsg = formatUnityError("Load", throwable.javaClass.simpleName, throwable.message)
+        lastErrorMessage = errorMsg
         scheduleAutoReload()
+        mainHandler.post { notifyPendingFailure(errorMsg) }
       }
   }
 
@@ -104,21 +146,105 @@ object UnityAdsManager {
     mainHandler.postDelayed(retryRunnable, FAILED_RELOAD_DELAY_MS)
   }
 
-  fun showRewardedAdOrFallback(
+  fun showOrLoadRewardedAd(
     activity: Activity,
     onLoadingChanged: (Boolean) -> Unit,
     onRewardEarned: () -> Unit,
-    onFallbackToStartIo: () -> Unit,
+    onErrorToast: (String) -> Unit,
+    isCancelled: () -> Boolean = { false },
   ) {
     if (activity.isFinishing || activity.isDestroyed) return
 
-    if (!UnityAds.isInitialized || !isAdReady.compareAndSet(true, false)) {
-      initializeAndPreload(activity)
-      onFallbackToStartIo()
+    if (UnityAds.isInitialized && isAdReady.compareAndSet(true, false)) {
+      cancelPendingShow()
+      onLoadingChanged(false)
+      showLoadedAd(activity, onRewardEarned, onErrorToast)
       return
     }
 
-    onLoadingChanged(false)
+    pendingTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
+    pendingShowRequest =
+      PendingShowRequest(
+        activityRef = WeakReference(activity),
+        onLoadingChanged = onLoadingChanged,
+        onRewardEarned = onRewardEarned,
+        onErrorToast = onErrorToast,
+        isCancelled = isCancelled,
+      )
+    onLoadingChanged(true)
+
+    val timeoutRunnable = Runnable {
+      val req = pendingShowRequest ?: return@Runnable
+      pendingShowRequest = null
+      pendingTimeoutRunnable = null
+      req.onLoadingChanged(false)
+      if (!req.isCancelled()) {
+        val timeoutMsg =
+          lastErrorMessage
+            ?: formatUnityError(
+              stage = "Load",
+              errorCode = "TIMEOUT",
+              message = "Timed out loading $REWARDED_PLACEMENT_ID",
+            )
+        req.onErrorToast(timeoutMsg)
+      }
+    }
+    pendingTimeoutRunnable = timeoutRunnable
+    mainHandler.postDelayed(timeoutRunnable, USER_LOAD_TIMEOUT_MS)
+
+    if (!UnityAds.isInitialized) {
+      initializeAndPreload(activity)
+    } else {
+      preloadRewardedAd(forceNow = true)
+    }
+  }
+
+  fun cancelPendingShow() {
+    pendingTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
+    pendingTimeoutRunnable = null
+    pendingShowRequest = null
+  }
+
+  private fun fulfillPendingShowIfReady() {
+    val req = pendingShowRequest ?: return
+    pendingShowRequest = null
+    pendingTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
+    pendingTimeoutRunnable = null
+
+    req.onLoadingChanged(false)
+    if (req.isCancelled()) return
+
+    val activity = req.activityRef.get()
+    if (activity == null || activity.isFinishing || activity.isDestroyed) return
+
+    if (isAdReady.compareAndSet(true, false)) {
+      showLoadedAd(activity, req.onRewardEarned, req.onErrorToast)
+    } else {
+      preloadRewardedAd(forceNow = true)
+      val errorMsg =
+        lastErrorMessage
+          ?: formatUnityError("Show", "NOT_READY", "Rewarded ad is not ready to show")
+      req.onErrorToast(errorMsg)
+    }
+  }
+
+  private fun notifyPendingFailure(errorMsg: String) {
+    val req = pendingShowRequest ?: return
+    pendingShowRequest = null
+    pendingTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
+    pendingTimeoutRunnable = null
+
+    req.onLoadingChanged(false)
+    if (!req.isCancelled()) {
+      req.onErrorToast(errorMsg)
+    }
+  }
+
+  private fun showLoadedAd(
+    activity: Activity,
+    onRewardEarned: () -> Unit,
+    onErrorToast: (String) -> Unit,
+  ) {
     runCatching {
         UnityAds.show(
           activity,
@@ -131,8 +257,12 @@ object UnityAdsManager {
               message: String?,
             ) {
               isAdReady.set(false)
-              preloadRewardedAd()
-              activity.runOnUiThread { onFallbackToStartIo() }
+              val errorMsg = formatUnityError("Show", error?.name, message)
+              lastErrorMessage = errorMsg
+              mainHandler.post {
+                preloadRewardedAd()
+                onErrorToast(errorMsg)
+              }
             }
 
             override fun onUnityAdsShowStart(placementId: String?) = Unit
@@ -144,18 +274,24 @@ object UnityAdsManager {
               state: UnityAds.UnityAdsShowCompletionState?,
             ) {
               isAdReady.set(false)
-              preloadRewardedAd()
-              if (state == UnityAds.UnityAdsShowCompletionState.COMPLETED) {
-                activity.runOnUiThread { onRewardEarned() }
+              mainHandler.post {
+                preloadRewardedAd()
+                if (state == UnityAds.UnityAdsShowCompletionState.COMPLETED) {
+                  onRewardEarned()
+                }
               }
             }
           },
         )
       }
-      .onFailure {
+      .onFailure { throwable ->
         isAdReady.set(false)
-        preloadRewardedAd()
-        activity.runOnUiThread { onFallbackToStartIo() }
+        val errorMsg = formatUnityError("Show", throwable.javaClass.simpleName, throwable.message)
+        lastErrorMessage = errorMsg
+        mainHandler.post {
+          preloadRewardedAd()
+          onErrorToast(errorMsg)
+        }
       }
   }
 }

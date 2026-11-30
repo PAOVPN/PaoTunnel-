@@ -59,13 +59,8 @@
 -keepnames class kotlinx.coroutines.CoroutineExceptionHandler {}
 -dontwarn kotlinx.coroutines.flow.**
 
-# Start.io (StartApp) In-App SDK
--keep class com.startapp.** { *; }
--dontwarn com.startapp.**
--keepattributes Exceptions,InnerClasses,Signature,Deprecated,SourceFile,LineNumberTable,*Annotation*,EnclosingMethod
-
 # Unity Ads SDK
--keepattributes SourceFile,LineNumberTable
+-keepattributes Exceptions,InnerClasses,Signature,Deprecated,SourceFile,LineNumberTable,*Annotation*,EnclosingMethod
 -keep class com.unity3d.ads.** { *; }
 -keep class com.unity3d.services.** { *; }
 -dontwarn com.unity3d.**

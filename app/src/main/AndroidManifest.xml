@@ -35,13 +35,6 @@
         android:theme="@style/Theme.MyApplication"
         android:usesCleartextTraffic="true">
 
-        <meta-data
-            android:name="com.startapp.sdk.adsbase.APPLICATION_ID"
-            android:value="210522772" />
-        <meta-data
-            android:name="com.startapp.sdk.RETURN_ADS_ENABLED"
-            android:value="false" />
-
         <activity
             android:name=".MainActivity"
             android:exported="true"

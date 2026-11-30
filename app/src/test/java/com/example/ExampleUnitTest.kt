@@ -364,5 +364,13 @@ class ExampleUnitTest {
     assertEquals("800460281", com.example.vpn.ads.UnityAdsManager.UNITY_GAME_ID)
     assertEquals("Rewarded_Android", com.example.vpn.ads.UnityAdsManager.REWARDED_PLACEMENT_ID)
     assertFalse(com.example.vpn.ads.UnityAdsManager.TEST_MODE)
+    assertEquals(
+      "Unity Load Error [NO_FILL]: No fill",
+      com.example.vpn.ads.UnityAdsManager.formatUnityError("Load", "NO_FILL", "No fill"),
+    )
+    assertEquals(
+      "Unity Init Error [UNKNOWN]: No details provided",
+      com.example.vpn.ads.UnityAdsManager.formatUnityError("Init", null, ""),
+    )
   }
 }
