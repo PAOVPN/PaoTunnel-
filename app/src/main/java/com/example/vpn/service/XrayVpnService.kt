@@ -175,6 +175,18 @@ class XrayVpnService : VpnService() {
                     setMetered(false)
                   }
                   runCatching { addDisallowedApplication(packageName) }
+                    .onSuccess {
+                      VpnDebugLogStore.append(
+                        "VPN",
+                        "Excluded $packageName from TUN (UDP loop prevention active)",
+                      )
+                    }
+                    .onFailure { err ->
+                      VpnDebugLogStore.append(
+                        "VPN-WARN",
+                        "addDisallowedApplication($packageName) failed: ${err.message}",
+                      )
+                    }
                 }
                 .establish()
                 ?: error("Failed to establish Android VPN interface.")
@@ -234,14 +246,24 @@ class XrayVpnService : VpnService() {
             }
           }
           .onFailure { error ->
-            VpnDebugLogStore.append("ERROR", error.message ?: error.javaClass.simpleName)
+            val errMsg = error.message ?: error.javaClass.simpleName
+            VpnDebugLogStore.append("ERROR", errMsg)
+            val zivpnDiag =
+              if (server.protocol == VpnProtocol.ZIVPN) {
+                ZivpnManager.buildCurrentDiagnosticSnapshot(errMsg)
+              } else {
+                null
+              }
             runCatching { vpnInterface?.close() }
             vpnInterface = null
             XrayCoreAdapterImpl.stop()
             SshTunnelManager.stop()
             SlowDnsManager.stop()
             ZivpnManager.stop()
-            VpnStateHolder.setDisconnected("Connection Failed")
+            VpnStateHolder.setDisconnected(
+              errorMessage = "Connection Failed",
+              zivpnDiagnosticError = zivpnDiag,
+            )
             stopForegroundCompat()
             stopSelf()
           }
@@ -274,12 +296,23 @@ class XrayVpnService : VpnService() {
               (isSlowDns && !SlowDnsManager.isRunning) ||
               (isZivpn && !ZivpnManager.isRunning))
         ) {
-          disconnectAndStop("Connection Failed")
+          val diag =
+            if (isZivpn && !ZivpnManager.isRunning) {
+              val msg = "ZIVPN Hysteria process stopped unexpectedly during session."
+              VpnDebugLogStore.append("ERROR", msg)
+              ZivpnManager.buildCurrentDiagnosticSnapshot(msg)
+            } else {
+              null
+            }
+          disconnectAndStop("Connection Failed", zivpnDiagnosticError = diag)
         }
       }
   }
 
-  private fun disconnectAndStop(errorMessage: String? = null) {
+  private fun disconnectAndStop(
+    errorMessage: String? = null,
+    zivpnDiagnosticError: String? = null,
+  ) {
     VpnStateHolder.setDisconnecting()
     statsJob?.cancel()
     coreJob?.cancel()
@@ -290,7 +323,10 @@ class XrayVpnService : VpnService() {
       ZivpnManager.stop()
       runCatching { vpnInterface?.close() }
       vpnInterface = null
-      VpnStateHolder.setDisconnected(errorMessage)
+      VpnStateHolder.setDisconnected(
+        errorMessage = errorMessage,
+        zivpnDiagnosticError = zivpnDiagnosticError,
+      )
       stopForegroundCompat()
       stopSelf()
     }

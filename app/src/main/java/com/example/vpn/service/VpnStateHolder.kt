@@ -23,6 +23,7 @@ object VpnStateHolder {
         connectedAtElapsedMs = null,
         trafficStats = TrafficStats(),
         errorMessage = null,
+        zivpnDiagnosticError = null,
       )
     }
   }
@@ -35,6 +36,7 @@ object VpnStateHolder {
         activeServerName = serverName,
         connectedAtElapsedMs = connectedAtElapsedMs,
         errorMessage = null,
+        zivpnDiagnosticError = null,
       )
     }
   }
@@ -43,7 +45,10 @@ object VpnStateHolder {
     _state.update { it.copy(connectionState = VpnConnectionState.DISCONNECTING) }
   }
 
-  fun setDisconnected(errorMessage: String? = null) {
+  fun setDisconnected(
+    errorMessage: String? = null,
+    zivpnDiagnosticError: String? = null,
+  ) {
     _state.update {
       it.copy(
         connectionState =
@@ -52,6 +57,7 @@ object VpnStateHolder {
         connectedAtElapsedMs = null,
         trafficStats = TrafficStats(),
         errorMessage = errorMessage,
+        zivpnDiagnosticError = zivpnDiagnosticError,
       )
     }
   }
@@ -81,7 +87,12 @@ object VpnStateHolder {
             it.connectionState
           },
         errorMessage = null,
+        zivpnDiagnosticError = null,
       )
     }
+  }
+
+  fun clearZivpnDiagnostic() {
+    _state.update { it.copy(zivpnDiagnosticError = null) }
   }
 }
