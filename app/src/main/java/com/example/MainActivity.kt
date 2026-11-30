@@ -6,7 +6,6 @@ import android.content.pm.PackageManager
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -25,16 +24,11 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.ui.MainScreen
 import com.example.ui.MainViewModel
 import com.example.ui.theme.PaoTunnelTheme
-import com.example.vpn.ads.UnityAdsManager
-import com.example.vpn.data.VpnTimeManager
 
 class MainActivity : ComponentActivity() {
 
-  @Volatile private var adLoadCancelled: Boolean = false
-
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
-    UnityAdsManager.initializeAndPreload(this)
     enableEdgeToEdge(
       statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
       navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
@@ -75,9 +69,7 @@ class MainActivity : ComponentActivity() {
 
         val initiateVpnConnect: () -> Unit = {
           if (viewModel.verifySecurityBeforeConnect(context)) {
-            if (!viewModel.verifyTimeQuotaBeforeConnect()) {
-              Toast.makeText(context, VpnTimeManager.OUT_OF_TIME_MESSAGE, Toast.LENGTH_LONG).show()
-            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
               ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
                 PackageManager.PERMISSION_GRANTED
             ) {
@@ -93,19 +85,6 @@ class MainActivity : ComponentActivity() {
           }
         }
 
-        val triggerWatchAd: () -> Unit = {
-          adLoadCancelled = false
-          UnityAdsManager.showOrLoadRewardedAd(
-            activity = this@MainActivity,
-            onLoadingChanged = { loading -> viewModel.setRewardedAdLoading(loading) },
-            onRewardEarned = { viewModel.grantRewardedAdTime(VpnTimeManager.REWARD_AD_SECONDS) },
-            onErrorToast = { errorMessage ->
-              Toast.makeText(this@MainActivity, errorMessage, Toast.LENGTH_LONG).show()
-            },
-            isCancelled = { adLoadCancelled },
-          )
-        }
-
         MainScreen(
           uiState = uiState,
           onUpdateServers = { viewModel.updateServers() },
@@ -113,12 +92,6 @@ class MainActivity : ComponentActivity() {
           onPingSelected = { viewModel.pingSelectedServer() },
           onConnectClick = initiateVpnConnect,
           onDisconnectClick = { viewModel.disconnectVpn(context) },
-          onWatchAdClick = triggerWatchAd,
-          onCancelAdLoading = {
-            adLoadCancelled = true
-            UnityAdsManager.cancelPendingShow()
-            viewModel.setRewardedAdLoading(false)
-          },
           onOpenImportDialog = { viewModel.openImportDialog() },
           onEditServer = { server -> viewModel.openEditServerDialog(server) },
           onCloseImportDialog = { viewModel.closeImportDialog() },
@@ -146,7 +119,6 @@ class MainActivity : ComponentActivity() {
           onDismissMessage = { viewModel.dismissBannerMessage() },
           onDismissVersionUpdate = { version -> viewModel.dismissVersionUpdateDialog(version) },
           onDismissSecurityWarning = { viewModel.dismissSecurityWarning() },
-          onDismissOutOfTime = { viewModel.dismissOutOfTimeDialog() },
         )
       }
     }

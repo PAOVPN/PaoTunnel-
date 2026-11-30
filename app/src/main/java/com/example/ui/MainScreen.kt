@@ -57,19 +57,16 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.NetworkCheck
-import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Sync
-import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -125,7 +122,6 @@ import com.example.ui.theme.SpaceGroteskFamily
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
-import com.example.vpn.data.VpnTimeManager
 import com.example.vpn.model.SshTunnelMode
 import com.example.vpn.model.TrafficStats
 import com.example.vpn.model.VpnConnectionState
@@ -145,8 +141,6 @@ fun MainScreen(
   onPingSelected: () -> Unit,
   onConnectClick: () -> Unit,
   onDisconnectClick: () -> Unit,
-  onWatchAdClick: () -> Unit = {},
-  onCancelAdLoading: () -> Unit = {},
   onOpenImportDialog: () -> Unit,
   onEditServer: (VpnServer) -> Unit,
   onCloseImportDialog: () -> Unit,
@@ -172,7 +166,6 @@ fun MainScreen(
   onDismissMessage: () -> Unit,
   onDismissVersionUpdate: (Int) -> Unit = {},
   onDismissSecurityWarning: () -> Unit = {},
-  onDismissOutOfTime: () -> Unit = {},
 ) {
   val context = LocalContext.current
   val snackbarHostState = remember { SnackbarHostState() }
@@ -335,17 +328,7 @@ fun MainScreen(
           }
         }
 
-        // 4. Remaining VPN Time Countdown & Rewarded Video Ad Card
-        VpnTimeQuotaCard(
-          remainingSeconds = uiState.remainingVpnSeconds,
-          isLoadingAd = uiState.isLoadingRewardedAd,
-          isConnected = runtime.connectionState == VpnConnectionState.CONNECTED,
-          onWatchAdClick = onWatchAdClick,
-        )
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        // 5. Bottom Live Telemetry Strip
+        // 4. Bottom Live Telemetry Strip
         TelemetryBottomStrip(
           trafficStats = runtime.trafficStats,
           selectedServer = uiState.selectedServer,
@@ -499,201 +482,6 @@ fun MainScreen(
         }
       },
     )
-  }
-
-  if (uiState.showOutOfTimeDialog) {
-    AlertDialog(
-      onDismissRequest = onDismissOutOfTime,
-      containerColor = ElevatedSlateCard,
-      titleContentColor = AmberConnecting,
-      textContentColor = TextPrimary,
-      icon = {
-        Icon(
-          imageVector = Icons.Rounded.Timer,
-          contentDescription = "VPN Time Expired",
-          tint = AmberConnecting,
-          modifier = Modifier.size(30.dp),
-        )
-      },
-      title = {
-        Text(
-          text = "VPN Time Expired",
-          style = MaterialTheme.typography.titleLarge,
-          color = AmberConnecting,
-        )
-      },
-      text = {
-        Text(
-          text = VpnTimeManager.OUT_OF_TIME_MESSAGE,
-          style = MaterialTheme.typography.bodyLarge,
-          color = TextPrimary,
-          modifier = Modifier.testTag("out_of_time_dialog_message"),
-        )
-      },
-      confirmButton = {
-        Button(
-          onClick = {
-            onDismissOutOfTime()
-            onWatchAdClick()
-          },
-          colors = ButtonDefaults.buttonColors(containerColor = EmeraldShield, contentColor = ObsidianBg),
-          modifier = Modifier.testTag("out_of_time_watch_ad_button"),
-        ) {
-          Text("+ 2 Hours (Watch Ad)", style = MaterialTheme.typography.labelLarge)
-        }
-      },
-      dismissButton = {
-        TextButton(onClick = onDismissOutOfTime) {
-          Text("Close", color = TextSecondary)
-        }
-      },
-    )
-  }
-
-  if (uiState.isLoadingRewardedAd) {
-    AlertDialog(
-      onDismissRequest = onCancelAdLoading,
-      containerColor = ElevatedSlateCard,
-      titleContentColor = AmberConnecting,
-      textContentColor = TextPrimary,
-      title = {
-        Text(
-          text = "Loading Ad",
-          style = MaterialTheme.typography.titleLarge,
-          color = AmberConnecting,
-        )
-      },
-      text = {
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(16.dp),
-          modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-        ) {
-          CircularProgressIndicator(
-            color = AmberConnecting,
-            strokeWidth = 3.dp,
-            modifier = Modifier.size(32.dp),
-          )
-          Text(
-            text = "ကြော်ငြာ ခေါ်ယူနေပါသည်… ခဏစောင့်ပေးပါ",
-            style = MaterialTheme.typography.bodyMedium,
-            color = TextPrimary,
-            modifier = Modifier.testTag("loading_ad_dialog_text"),
-          )
-        }
-      },
-      confirmButton = {
-        TextButton(
-          onClick = onCancelAdLoading,
-          modifier = Modifier.testTag("cancel_ad_loading_button"),
-        ) {
-          Text("Cancel", color = TextSecondary)
-        }
-      },
-    )
-  }
-}
-
-@Composable
-private fun VpnTimeQuotaCard(
-  remainingSeconds: Long,
-  isLoadingAd: Boolean,
-  isConnected: Boolean,
-  onWatchAdClick: () -> Unit,
-) {
-  val timerColor =
-    when {
-      remainingSeconds <= 0L -> CoralDisconnect
-      remainingSeconds < 300L -> AmberConnecting
-      else -> EmeraldShield
-    }
-
-  Surface(
-    shape = RoundedCornerShape(16.dp),
-    color = DeepNavySurface,
-    border = BorderStroke(1.dp, timerColor.copy(alpha = 0.38f)),
-    modifier = Modifier.fillMaxWidth().testTag("vpn_time_quota_card"),
-  ) {
-    Row(
-      modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.weight(1f),
-      ) {
-        Box(
-          modifier =
-            Modifier.size(36.dp)
-              .clip(RoundedCornerShape(10.dp))
-              .background(timerColor.copy(alpha = 0.14f))
-              .border(1.dp, timerColor.copy(alpha = 0.35f), RoundedCornerShape(10.dp)),
-          contentAlignment = Alignment.Center,
-        ) {
-          Icon(
-            imageVector = Icons.Rounded.Timer,
-            contentDescription = "Remaining VPN Time",
-            tint = timerColor,
-            modifier = Modifier.size(20.dp),
-          )
-        }
-        Spacer(modifier = Modifier.width(10.dp))
-        Column {
-          Text(
-            text = if (isConnected) "TIME LEFT (ACTIVE)" else "REMAINING TIME",
-            style = MaterialTheme.typography.labelSmall,
-            color = TextMuted,
-          )
-          Text(
-            text = VpnTimeManager.formatHms(remainingSeconds),
-            fontFamily = JetBrainsMonoFamily,
-            fontWeight = FontWeight.Bold,
-            fontSize = 18.sp,
-            color = timerColor,
-            modifier = Modifier.testTag("vpn_remaining_time_text"),
-          )
-        }
-      }
-
-      Spacer(modifier = Modifier.width(8.dp))
-
-      Button(
-        onClick = onWatchAdClick,
-        enabled = !isLoadingAd,
-        shape = RoundedCornerShape(12.dp),
-        colors =
-          ButtonDefaults.buttonColors(
-            containerColor = AmberConnecting.copy(alpha = 0.18f),
-            contentColor = AmberConnecting,
-            disabledContainerColor = AmberConnecting.copy(alpha = 0.10f),
-            disabledContentColor = AmberConnecting.copy(alpha = 0.6f),
-          ),
-        border = BorderStroke(1.dp, AmberConnecting.copy(alpha = 0.5f)),
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-        modifier = Modifier.minimumInteractiveComponentSize().testTag("watch_ad_button"),
-      ) {
-        if (isLoadingAd) {
-          CircularProgressIndicator(
-            color = AmberConnecting,
-            strokeWidth = 2.dp,
-            modifier = Modifier.size(16.dp),
-          )
-        } else {
-          Icon(
-            imageVector = Icons.Rounded.PlayCircle,
-            contentDescription = "Watch Rewarded Video Ad",
-            modifier = Modifier.size(18.dp),
-          )
-        }
-        Spacer(modifier = Modifier.width(6.dp))
-        Text(
-          text = if (isLoadingAd) "Loading Ad…" else "+ 2 Hours (Watch Ad)",
-          style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
-          maxLines = 1,
-        )
-      }
-    }
   }
 }
 

@@ -6,7 +6,6 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.vpn.data.ServerRepository
-import com.example.vpn.data.VpnTimeManager
 import com.example.vpn.model.SshTunnelMode
 import com.example.vpn.model.VpnConnectionState
 import com.example.vpn.model.VpnRuntimeState
@@ -40,9 +39,6 @@ data class MainUiState(
   val lastUpdatedMs: Long? = null,
   val remoteVersion: Int = 0,
   val remoteNotice: String = "",
-  val remainingVpnSeconds: Long = VpnTimeManager.INITIAL_FREE_SECONDS,
-  val isLoadingRewardedAd: Boolean = false,
-  val showOutOfTimeDialog: Boolean = false,
   val versionUpdateDialog: VersionUpdateNotice? = null,
   val securityWarning: SecurityThreat? = null,
   val statusBannerMessage: String? = null,
@@ -58,8 +54,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   private data class TransientUiState(
     val isUpdatingServers: Boolean = false,
     val isPinging: Boolean = false,
-    val isLoadingRewardedAd: Boolean = false,
-    val showOutOfTimeDialog: Boolean = false,
     val versionUpdateDialog: VersionUpdateNotice? = null,
     val securityWarning: SecurityThreat? = null,
     val statusBannerMessage: String? = null,
@@ -75,16 +69,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
       repository.lastUpdatedMsFlow,
       repository.remoteVersionFlow,
       repository.remoteNoticeFlow,
-      VpnTimeManager.remainingSeconds,
-    ) { lastUpdatedMs, version, notice, remainingSec ->
-      SyncAndQuotaMeta(lastUpdatedMs, version, notice, remainingSec)
+    ) { lastUpdatedMs, version, notice ->
+      SyncMeta(lastUpdatedMs, version, notice)
     }
 
-  private data class SyncAndQuotaMeta(
+  private data class SyncMeta(
     val lastUpdatedMs: Long?,
     val remoteVersion: Int,
     val remoteNotice: String,
-    val remainingVpnSeconds: Long,
   )
 
   val uiState: StateFlow<MainUiState> =
@@ -105,9 +97,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
           lastUpdatedMs = syncMeta.lastUpdatedMs,
           remoteVersion = syncMeta.remoteVersion,
           remoteNotice = syncMeta.remoteNotice,
-          remainingVpnSeconds = syncMeta.remainingVpnSeconds,
-          isLoadingRewardedAd = transient.isLoadingRewardedAd,
-          showOutOfTimeDialog = transient.showOutOfTimeDialog,
           versionUpdateDialog = transient.versionUpdateDialog,
           securityWarning = transient.securityWarning,
           statusBannerMessage = transient.statusBannerMessage,
@@ -125,7 +114,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   private var syncedThisSession = false
 
   init {
-    viewModelScope.launch { VpnTimeManager.ensureInitialized(getApplication()) }
     autoSyncOnLaunch()
   }
 
@@ -231,40 +219,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     transientState.update { it.copy(securityWarning = null) }
   }
 
-  fun verifyTimeQuotaBeforeConnect(): Boolean {
-    if (VpnTimeManager.remainingSeconds.value > 0L) return true
-    transientState.update {
-      it.copy(
-        showOutOfTimeDialog = true,
-        statusBannerMessage = VpnTimeManager.OUT_OF_TIME_MESSAGE,
-      )
-    }
-    return false
-  }
-
-  fun dismissOutOfTimeDialog() {
-    transientState.update { it.copy(showOutOfTimeDialog = false) }
-  }
-
-  fun setRewardedAdLoading(loading: Boolean) {
-    transientState.update { it.copy(isLoadingRewardedAd = loading) }
-  }
-
-  fun grantRewardedAdTime(seconds: Long = VpnTimeManager.REWARD_AD_SECONDS) {
-    viewModelScope.launch {
-      val updated = VpnTimeManager.addRewardSeconds(getApplication(), seconds)
-      transientState.update {
-        it.copy(
-          isLoadingRewardedAd = false,
-          showOutOfTimeDialog = false,
-          statusBannerMessage =
-            "Added +2 Hours! Remaining VPN time: ${VpnTimeManager.formatHms(updated)}",
-        )
-      }
-      VpnStateHolder.clearError()
-    }
-  }
-
   fun selectServer(server: VpnServer, context: Context) {
     viewModelScope.launch {
       repository.selectServer(server.id)
@@ -273,10 +227,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         currentRuntime.activeServerId != server.id
       ) {
         if (!verifySecurityBeforeConnect(context)) {
-          XrayVpnService.stopVpn(context.applicationContext)
-          return@launch
-        }
-        if (!verifyTimeQuotaBeforeConnect()) {
           XrayVpnService.stopVpn(context.applicationContext)
           return@launch
         }
@@ -419,9 +369,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
   fun startSelectedVpn(context: Context) {
     if (!verifySecurityBeforeConnect(context)) {
-      return
-    }
-    if (!verifyTimeQuotaBeforeConnect()) {
       return
     }
     val server = uiState.value.selectedServer

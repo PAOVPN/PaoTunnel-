@@ -8,7 +8,6 @@ import java.io.PushbackInputStream
 import java.nio.charset.StandardCharsets
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -284,16 +283,6 @@ class ExampleUnitTest {
   }
 
   @Test
-  fun vpnTimeManager_formatsHmsAndDefinesGiftAndRewardConstants() {
-    assertEquals(1800L, com.example.vpn.data.VpnTimeManager.INITIAL_FREE_SECONDS)
-    assertEquals(7200L, com.example.vpn.data.VpnTimeManager.REWARD_AD_SECONDS)
-    assertEquals("00:30:00", com.example.vpn.data.VpnTimeManager.formatHms(1800L))
-    assertEquals("00:00:00", com.example.vpn.data.VpnTimeManager.formatHms(0L))
-    assertEquals("02:30:00", com.example.vpn.data.VpnTimeManager.formatHms(1800L + 7200L))
-    assertEquals("04:30:00", com.example.vpn.data.VpnTimeManager.formatHms(1800L + 7200L + 7200L))
-  }
-
-  @Test
   fun countryFlagHelper_resolvesIsoCodesNamesEmojisAndNullFallback() {
     assertEquals("🇹🇭", com.example.vpn.model.CountryFlagHelper.resolveFlagEmoji("TH", "Server 1"))
     assertEquals("🇸🇬", com.example.vpn.model.CountryFlagHelper.resolveFlagEmoji("SG", "Node"))
@@ -357,20 +346,5 @@ class ExampleUnitTest {
     assertEquals("Singapore SSH", parsedList[1].name)
     assertEquals("🇸🇬", parsedList[1].resolvedFlagEmoji)
     assertTrue(parsedList[1].isLocked)
-  }
-
-  @Test
-  fun unityAdsManager_configuresGameIdPlacementAndLiveMode() {
-    assertEquals("800460281", com.example.vpn.ads.UnityAdsManager.UNITY_GAME_ID)
-    assertEquals("Rewarded_Android", com.example.vpn.ads.UnityAdsManager.REWARDED_PLACEMENT_ID)
-    assertFalse(com.example.vpn.ads.UnityAdsManager.TEST_MODE)
-    assertEquals(
-      "Unity Load Error [NO_FILL]: No fill",
-      com.example.vpn.ads.UnityAdsManager.formatUnityError("Load", "NO_FILL", "No fill"),
-    )
-    assertEquals(
-      "Unity Init Error [UNKNOWN]: No details provided",
-      com.example.vpn.ads.UnityAdsManager.formatUnityError("Init", null, ""),
-    )
   }
 }
