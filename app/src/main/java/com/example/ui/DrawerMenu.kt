@@ -7,6 +7,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,6 +31,7 @@ import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.IosShare
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Sync
@@ -74,6 +76,9 @@ const val FACEBOOK_PAGE_URL = "https://www.facebook.com/HiInternets"
 @Composable
 fun PaoNavigationDrawerSheet(
   deviceId: String,
+  isAdminMode: Boolean,
+  onLogoOrVersionTap: () -> Unit,
+  onLockAdminMode: () -> Unit,
   onImportVipConfig: () -> Unit,
   onExportVipConfig: () -> Unit,
   onShowDeviceId: () -> Unit,
@@ -113,8 +118,16 @@ fun PaoNavigationDrawerSheet(
           Surface(
             shape = RoundedCornerShape(16.dp),
             color = ObsidianBg,
-            border = BorderStroke(1.5.dp, EmeraldShield.copy(alpha = 0.55f)),
-            modifier = Modifier.size(56.dp),
+            border =
+              BorderStroke(
+                1.5.dp,
+                if (isAdminMode) AmberConnecting.copy(alpha = 0.75f) else EmeraldShield.copy(alpha = 0.55f),
+              ),
+            modifier =
+              Modifier.size(56.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .clickable(onClick = onLogoOrVersionTap)
+                .testTag("drawer_app_logo"),
           ) {
             Image(
               painter = painterResource(id = R.drawable.ic_pao_tunnel_foreground_1795757685307),
@@ -125,14 +138,34 @@ fun PaoNavigationDrawerSheet(
           }
 
           Column(modifier = Modifier.weight(1f)) {
-            Text(
-              text = "PAO VPN",
-              style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-              color = TextPrimary,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-              modifier = Modifier.testTag("drawer_header_title"),
-            )
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              Text(
+                text = "PAO VPN",
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                color = TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.testTag("drawer_header_title"),
+              )
+              if (isAdminMode) {
+                Text(
+                  text = "ADMIN",
+                  fontFamily = JetBrainsMonoFamily,
+                  fontSize = 10.sp,
+                  fontWeight = FontWeight.Bold,
+                  color = AmberConnecting,
+                  modifier =
+                    Modifier.clip(RoundedCornerShape(6.dp))
+                      .background(AmberConnecting.copy(alpha = 0.16f))
+                      .border(1.dp, AmberConnecting.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
+                      .padding(horizontal = 6.dp, vertical = 2.dp)
+                      .testTag("drawer_admin_badge"),
+                )
+              }
+            }
             Spacer(modifier = Modifier.height(2.dp))
             Text(
               text = "Virtual private network",
@@ -158,13 +191,15 @@ fun PaoNavigationDrawerSheet(
         testTag = "drawer_import_vip_item",
         onClick = onImportVipConfig,
       )
-      DrawerMenuItem(
-        label = "Export VIP Config",
-        icon = Icons.Rounded.IosShare,
-        tint = AmberConnecting,
-        testTag = "drawer_export_vip_item",
-        onClick = onExportVipConfig,
-      )
+      if (isAdminMode) {
+        DrawerMenuItem(
+          label = "Export VIP Config",
+          icon = Icons.Rounded.IosShare,
+          tint = AmberConnecting,
+          testTag = "drawer_export_vip_item",
+          onClick = onExportVipConfig,
+        )
+      }
       DrawerMenuItem(
         label = "My Device ID",
         icon = Icons.Rounded.Fingerprint,
@@ -173,6 +208,15 @@ fun PaoNavigationDrawerSheet(
         testTag = "drawer_device_id_item",
         onClick = onShowDeviceId,
       )
+      if (isAdminMode) {
+        DrawerMenuItem(
+          label = "Lock Admin Mode",
+          icon = Icons.Rounded.Lock,
+          tint = AmberConnecting,
+          testTag = "drawer_lock_admin_item",
+          onClick = onLockAdminMode,
+        )
+      }
 
       Spacer(modifier = Modifier.height(6.dp))
       HorizontalDivider(
@@ -221,6 +265,25 @@ fun PaoNavigationDrawerSheet(
         testTag = "drawer_facebook_item",
         onClick = onOpenFacebook,
       )
+
+      Spacer(modifier = Modifier.weight(1f, fill = true))
+      Spacer(modifier = Modifier.height(12.dp))
+      Box(
+        modifier =
+          Modifier.fillMaxWidth()
+            .padding(horizontal = 20.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onLogoOrVersionTap)
+            .padding(vertical = 12.dp)
+            .testTag("drawer_version_text"),
+        contentAlignment = Alignment.CenterStart,
+      ) {
+        Text(
+          text = "Version 1.0",
+          style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
+          color = TextMuted,
+        )
+      }
     }
   }
 }

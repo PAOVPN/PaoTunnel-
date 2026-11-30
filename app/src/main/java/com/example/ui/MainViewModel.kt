@@ -12,7 +12,9 @@ import com.example.vpn.model.VpnConnectionState
 import com.example.vpn.model.VpnDnsPreset
 import com.example.vpn.model.VpnRuntimeState
 import com.example.vpn.model.VpnServer
+import com.example.vpn.security.AdminModeManager
 import com.example.vpn.security.DeviceIdManager
+import com.example.vpn.security.SecretTapTracker
 import com.example.vpn.security.SecurityGuard
 import com.example.vpn.security.SecurityThreat
 import com.example.vpn.service.VpnStateHolder
@@ -53,12 +55,16 @@ data class MainUiState(
   val dnsPreset: VpnDnsPreset = VpnDnsPreset.CLOUDFLARE,
   val editingServer: VpnServer? = null,
   val exportingServer: VpnServer? = null,
+  val isAdminMode: Boolean = false,
+  val showAdminPasswordDialog: Boolean = false,
+  val adminPasswordError: String? = null,
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
   private val repository = ServerRepository(application.applicationContext)
   private val currentDeviceId: String = DeviceIdManager.getDeviceId(application.applicationContext)
+  private val adminTapTracker = SecretTapTracker(requiredTaps = 5, windowMs = 2_500L)
 
   private data class TransientUiState(
     val isUpdatingServers: Boolean = false,
@@ -71,6 +77,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val showSettingsDialog: Boolean = false,
     val editingServer: VpnServer? = null,
     val exportingServer: VpnServer? = null,
+    val isAdminMode: Boolean = false,
+    val showAdminPasswordDialog: Boolean = false,
+    val adminPasswordError: String? = null,
   )
 
   private val transientState = MutableStateFlow(TransientUiState())
@@ -123,6 +132,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
           dnsPreset = syncMeta.dnsPreset,
           editingServer = transient.editingServer,
           exportingServer = transient.exportingServer,
+          isAdminMode = transient.isAdminMode,
+          showAdminPasswordDialog = transient.showAdminPasswordDialog,
+          adminPasswordError = transient.adminPasswordError,
         )
       }
       .stateIn(
@@ -283,6 +295,56 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     viewModelScope.launch { repository.setDnsPreset(preset) }
   }
 
+  fun onSecretAdminTap(nowMs: Long = System.currentTimeMillis()) {
+    if (adminTapTracker.registerTap(nowMs)) {
+      if (transientState.value.isAdminMode) {
+        transientState.update {
+          it.copy(statusBannerMessage = "Admin Mode is already unlocked.")
+        }
+      } else {
+        transientState.update {
+          it.copy(showAdminPasswordDialog = true, adminPasswordError = null)
+        }
+      }
+    }
+  }
+
+  fun submitAdminPassword(password: String) {
+    if (AdminModeManager.verifyPassword(password)) {
+      transientState.update {
+        it.copy(
+          isAdminMode = true,
+          showAdminPasswordDialog = false,
+          adminPasswordError = null,
+          statusBannerMessage = "Admin Mode unlocked. Export VIP Config is now visible.",
+        )
+      }
+    } else {
+      transientState.update {
+        it.copy(adminPasswordError = "Incorrect password. Access denied.")
+      }
+    }
+  }
+
+  fun dismissAdminPasswordDialog() {
+    transientState.update {
+      it.copy(showAdminPasswordDialog = false, adminPasswordError = null)
+    }
+  }
+
+  fun lockAdminMode() {
+    adminTapTracker.reset()
+    transientState.update {
+      it.copy(
+        isAdminMode = false,
+        exportingServer = null,
+        showAdminPasswordDialog = false,
+        adminPasswordError = null,
+        statusBannerMessage = "Admin Mode locked.",
+      )
+    }
+  }
+
   fun selectServer(server: VpnServer, context: Context) {
     viewModelScope.launch {
       repository.selectServer(server.id)
@@ -341,6 +403,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun openExportDialog(server: VpnServer) {
+    if (!transientState.value.isAdminMode) {
+      transientState.update { it.copy(statusBannerMessage = "Export VIP Config is restricted to Admin Mode.") }
+      return
+    }
     if (server.isLocked) {
       transientState.update { it.copy(statusBannerMessage = "Locked configs cannot be shared or exported.") }
       return

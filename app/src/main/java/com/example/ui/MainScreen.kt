@@ -183,6 +183,10 @@ fun MainScreen(
   onCloseSettings: () -> Unit = {},
   onToggleAutoSync: (Boolean) -> Unit = {},
   onSelectDnsPreset: (VpnDnsPreset) -> Unit = {},
+  onAdminSecretTap: () -> Unit = {},
+  onSubmitAdminPassword: (String) -> Unit = {},
+  onDismissAdminPasswordDialog: () -> Unit = {},
+  onLockAdminMode: () -> Unit = {},
 ) {
   val context = LocalContext.current
   val snackbarHostState = remember { SnackbarHostState() }
@@ -243,6 +247,12 @@ fun MainScreen(
     drawerContent = {
       PaoNavigationDrawerSheet(
         deviceId = uiState.deviceId,
+        isAdminMode = uiState.isAdminMode,
+        onLogoOrVersionTap = onAdminSecretTap,
+        onLockAdminMode = {
+          coroutineScope.launch { drawerState.close() }
+          onLockAdminMode()
+        },
         onImportVipConfig = {
           coroutineScope.launch { drawerState.close() }
           importVipFileLauncher.launch(arrayOf("*/*"))
@@ -358,6 +368,7 @@ fun MainScreen(
           servers = uiState.servers,
           selectedServer = uiState.selectedServer,
           isPinging = uiState.isPinging,
+          isAdminMode = uiState.isAdminMode,
           lastUpdatedMs = uiState.lastUpdatedMs,
           onSelectServer = onSelectServer,
           onPingSelected = onPingSelected,
@@ -450,12 +461,13 @@ fun MainScreen(
       onDismiss = onCloseImportDialog,
       onImportLink = onImportLink,
       onAddSshServer = onAddSshServer,
+      isAdminMode = uiState.isAdminMode,
       onExportServer = { server -> onOpenExportDialog(server) },
     )
   }
 
   val exportingServer = uiState.exportingServer
-  if (exportingServer != null && !exportingServer.isLocked) {
+  if (uiState.isAdminMode && exportingServer != null && !exportingServer.isLocked) {
     ExportConfigDialog(
       server = exportingServer,
       onDismiss = onCloseExportDialog,
@@ -750,9 +762,20 @@ fun MainScreen(
       dnsPreset = uiState.dnsPreset,
       coreAvailable = runtime.coreAvailable,
       deviceId = uiState.deviceId,
+      isAdminMode = uiState.isAdminMode,
       onToggleAutoSync = onToggleAutoSync,
       onSelectDnsPreset = onSelectDnsPreset,
+      onVersionTap = onAdminSecretTap,
+      onLockAdminMode = onLockAdminMode,
       onDismiss = onCloseSettings,
+    )
+  }
+
+  if (uiState.showAdminPasswordDialog) {
+    AdminPasswordDialog(
+      errorMessage = uiState.adminPasswordError,
+      onSubmit = onSubmitAdminPassword,
+      onDismiss = onDismissAdminPasswordDialog,
     )
   }
 }
@@ -902,6 +925,7 @@ private fun ServerSelectorDropdown(
   servers: List<VpnServer>,
   selectedServer: VpnServer?,
   isPinging: Boolean,
+  isAdminMode: Boolean,
   lastUpdatedMs: Long?,
   onSelectServer: (VpnServer) -> Unit,
   onPingSelected: () -> Unit,
@@ -1008,7 +1032,7 @@ private fun ServerSelectorDropdown(
                 modifier = Modifier.size(20.dp),
               )
             }
-            if (!selectedServer.isLocked) {
+            if (isAdminMode && !selectedServer.isLocked) {
               IconButton(
                 onClick = { onOpenExportDialog(selectedServer) },
                 modifier = Modifier.size(40.dp).testTag("selected_share_button"),
@@ -1134,19 +1158,21 @@ private fun ServerSelectorDropdown(
                     )
                   }
                   if (!server.isLocked) {
-                    IconButton(
-                      onClick = {
-                        expanded = false
-                        onOpenExportDialog(server)
-                      },
-                      modifier = Modifier.size(36.dp).testTag("dropdown_share_button"),
-                    ) {
-                      Icon(
-                        imageVector = Icons.Rounded.Share,
-                        contentDescription = "Share or export config",
-                        tint = EmeraldShield,
-                        modifier = Modifier.size(17.dp),
-                      )
+                    if (isAdminMode) {
+                      IconButton(
+                        onClick = {
+                          expanded = false
+                          onOpenExportDialog(server)
+                        },
+                        modifier = Modifier.size(36.dp).testTag("dropdown_share_button"),
+                      ) {
+                        Icon(
+                          imageVector = Icons.Rounded.Share,
+                          contentDescription = "Share or export config",
+                          tint = EmeraldShield,
+                          modifier = Modifier.size(17.dp),
+                        )
+                      }
                     }
                     IconButton(
                       onClick = {

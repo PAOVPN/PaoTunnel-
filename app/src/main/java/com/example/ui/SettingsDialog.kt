@@ -36,6 +36,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.ui.theme.AmberConnecting
 import com.example.ui.theme.CyanPulse
 import com.example.ui.theme.DeepNavySurface
 import com.example.ui.theme.ElevatedSlateCard
@@ -54,8 +55,11 @@ fun SettingsDialog(
   dnsPreset: VpnDnsPreset,
   coreAvailable: Boolean,
   deviceId: String,
+  isAdminMode: Boolean,
   onToggleAutoSync: (Boolean) -> Unit,
   onSelectDnsPreset: (VpnDnsPreset) -> Unit,
+  onVersionTap: () -> Unit,
+  onLockAdminMode: () -> Unit,
   onDismiss: () -> Unit,
 ) {
   AlertDialog(
@@ -201,27 +205,56 @@ fun SettingsDialog(
           }
         }
 
-        // Engine & Device Status Info
+        // Engine, Version & Device Status Info (tap version 5 times for Admin Mode)
         Surface(
           shape = RoundedCornerShape(14.dp),
           color = DeepNavySurface,
-          border = BorderStroke(1.dp, SlateOutline),
-          modifier = Modifier.fillMaxWidth(),
+          border =
+            BorderStroke(
+              1.dp,
+              if (isAdminMode) AmberConnecting.copy(alpha = 0.55f) else SlateOutline,
+            ),
+          modifier =
+            Modifier.fillMaxWidth()
+              .clip(RoundedCornerShape(14.dp))
+              .clickable(onClick = onVersionTap)
+              .testTag("settings_version_text"),
         ) {
           Column(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
           ) {
-            Text(
-              text = "PAO VPN • v1.0",
-              style = MaterialTheme.typography.labelLarge,
-              color = TextPrimary,
-            )
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              Text(
+                text = "PAO VPN • v1.0",
+                style = MaterialTheme.typography.labelLarge,
+                color = TextPrimary,
+              )
+              if (isAdminMode) {
+                TextButton(
+                  onClick = onLockAdminMode,
+                  modifier = Modifier.testTag("settings_lock_admin_button"),
+                ) {
+                  Text("Lock Admin", color = AmberConnecting)
+                }
+              }
+            }
             Text(
               text = if (coreAvailable) "Engine: Xray Core + SSH + SlowDNS Ready" else "Engine: SSH + SlowDNS Ready",
               style = MaterialTheme.typography.labelSmall,
               color = if (coreAvailable) EmeraldShield else TextMuted,
             )
+            if (isAdminMode) {
+              Text(
+                text = "Admin Mode: Unlocked (VIP Export Enabled)",
+                style = MaterialTheme.typography.labelSmall,
+                color = AmberConnecting,
+              )
+            }
             if (deviceId.isNotBlank()) {
               Text(
                 text = "Device ID: $deviceId",

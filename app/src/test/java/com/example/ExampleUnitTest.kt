@@ -432,4 +432,29 @@ class ExampleUnitTest {
     val noExpiryServer = baseServer.copy(expiresAtEpochMs = 0L)
     assertFalse(com.example.vpn.crypto.ConfigCrypto.isConfigExpired(noExpiryServer, nowMs = Long.MAX_VALUE))
   }
+
+  @Test
+  fun adminModeManager_enforcesExactCaseSensitivePasswordAndFiveQuickTaps() {
+    assertTrue(com.example.vpn.security.AdminModeManager.verifyPassword("HiInternetPAO28"))
+    assertFalse(com.example.vpn.security.AdminModeManager.verifyPassword("hiinternetpao28"))
+    assertFalse(com.example.vpn.security.AdminModeManager.verifyPassword("HIINTERNETPAO28"))
+    assertFalse(com.example.vpn.security.AdminModeManager.verifyPassword("HiInternetPAO28 "))
+    assertFalse(com.example.vpn.security.AdminModeManager.verifyPassword(""))
+
+    val tracker = com.example.vpn.security.SecretTapTracker(requiredTaps = 5, windowMs = 2_500L)
+    assertFalse(tracker.registerTap(1000L))
+    assertFalse(tracker.registerTap(1200L))
+    assertFalse(tracker.registerTap(1400L))
+    assertFalse(tracker.registerTap(1600L))
+    // 5th tap inside window triggers and resets
+    assertTrue(tracker.registerTap(1800L))
+    // Next tap starts fresh
+    assertFalse(tracker.registerTap(2000L))
+    // Gap > windowMs resets back to 1
+    assertFalse(tracker.registerTap(5000L))
+    assertFalse(tracker.registerTap(5200L))
+    assertFalse(tracker.registerTap(5400L))
+    assertFalse(tracker.registerTap(5600L))
+    assertTrue(tracker.registerTap(5800L))
+  }
 }

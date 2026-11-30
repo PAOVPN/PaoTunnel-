@@ -126,6 +126,10 @@ class MainActivity : ComponentActivity() {
           onCloseSettings = { viewModel.closeSettingsDialog() },
           onToggleAutoSync = { enabled -> viewModel.setAutoSyncOnLaunch(enabled) },
           onSelectDnsPreset = { preset -> viewModel.setDnsPreset(preset) },
+          onAdminSecretTap = { viewModel.onSecretAdminTap() },
+          onSubmitAdminPassword = { password -> viewModel.submitAdminPassword(password) },
+          onDismissAdminPasswordDialog = { viewModel.dismissAdminPasswordDialog() },
+          onLockAdminMode = { viewModel.lockAdminMode() },
         )
       }
     }

@@ -100,6 +100,7 @@ fun AddServerDialog(
     slowDnsPublicKey: String,
     editingServerId: String?,
   ) -> Unit,
+  isAdminMode: Boolean = false,
   onExportServer: (VpnServer) -> Unit = {},
 ) {
   val context = LocalContext.current
@@ -538,7 +539,7 @@ fun AddServerDialog(
                 }
               }
 
-              if (isSshValid) {
+              if (isSshValid && isAdminMode) {
                 val parsedProxy =
                   if (isSlowDns) null else VpnLinkParser.parseProxyString(sshHttpProxy)
                 OutlinedButton(
