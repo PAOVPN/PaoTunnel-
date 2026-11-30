@@ -285,4 +285,63 @@ class ExampleRobolectricTest {
     assertEquals(ThreatType.PACKET_SNIFFER, threat!!.type)
     assertEquals("Security Warning: Packet Sniffer detected!", threat.message)
   }
+
+  @Test
+  fun `zivpnManager builds valid hysteria udp json and xray routes to 10808`() {
+    val server =
+      VpnLinkParser.createZivpnServer(
+        name = "SG ZIVPN",
+        host = "157.85.103.29",
+        portRange = "6000-19999",
+        password = "zivpn_secret_pass",
+        obfs = "zivpn_obfs",
+        upMbps = 100,
+        downMbps = 100,
+        isCustom = true,
+      )
+
+    assertEquals(VpnProtocol.ZIVPN, server.protocol)
+    assertEquals(6000, server.port)
+    assertEquals("6000-19999", server.effectiveZivpnPortRange)
+    assertEquals("157.85.103.29:6000-19999", server.effectiveZivpnServerSpec)
+    assertEquals("ZIVPN UDP • Protected Config", server.homeDisplaySubtitle)
+
+    val hyJson = JSONObject(com.example.vpn.zivpn.ZivpnManager.buildConfigJson(server, 10808))
+    assertEquals("157.85.103.29:6000-19999", hyJson.getString("server"))
+    assertEquals("udp", hyJson.getString("protocol"))
+    assertEquals("zivpn_secret_pass", hyJson.getString("auth_str"))
+    assertEquals("zivpn_obfs", hyJson.getString("obfs"))
+    assertEquals(100, hyJson.getInt("up_mbps"))
+    assertEquals(100, hyJson.getInt("down_mbps"))
+    assertTrue(hyJson.getBoolean("insecure"))
+    assertEquals("127.0.0.1:10808", hyJson.getJSONObject("socks5").getString("listen"))
+
+    val noObfsServer = server.copy(zivpnObfs = "")
+    val hyNoObfsJson = JSONObject(com.example.vpn.zivpn.ZivpnManager.buildConfigJson(noObfsServer))
+    assertFalse(hyNoObfsJson.has("obfs"))
+
+    assertEquals(
+      listOf("/data/app/lib/arm64/libhysteria.so", "client", "--no-check", "-c", "/cache/zivpn_config.json"),
+      com.example.vpn.zivpn.ZivpnManager.buildCommand("/data/app/lib/arm64/libhysteria.so", "/cache/zivpn_config.json"),
+    )
+
+    val xrayJson =
+      JSONObject(
+        XrayConfigBuilder.buildConfig(
+          server = server,
+          enableTunInbound = true,
+          sshLocalSocksPort = com.example.vpn.zivpn.ZivpnManager.LOCAL_SOCKS_PORT,
+        )
+      )
+    val inbounds = xrayJson.getJSONArray("inbounds")
+    assertEquals(1, inbounds.length())
+    assertEquals("tun-in", inbounds.getJSONObject(0).getString("tag"))
+
+    val proxyOutbound = xrayJson.getJSONArray("outbounds").getJSONObject(0)
+    assertEquals("proxy", proxyOutbound.getString("tag"))
+    assertEquals("socks", proxyOutbound.getString("protocol"))
+    val socksServer = proxyOutbound.getJSONObject("settings").getJSONArray("servers").getJSONObject(0)
+    assertEquals("127.0.0.1", socksServer.getString("address"))
+    assertEquals(10808, socksServer.getInt("port"))
+  }
 }

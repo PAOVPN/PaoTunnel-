@@ -168,7 +168,7 @@ class ServerRepository(private val context: Context) {
         val syncResult = VpnLinkParser.parseRemoteSyncPayload(body)
         val parsed = syncResult.servers
         if (parsed.isEmpty()) {
-          error("No valid VLESS, VMess, SSH, or paolock:// servers found in remote pao_ads_v1.json")
+          error("No valid VLESS, VMess, SSH, ZIVPN, or paolock:// servers found in remote pao_ads_v1.json")
         }
 
         val now = System.currentTimeMillis()
@@ -245,7 +245,7 @@ class ServerRepository(private val context: Context) {
           authorized.asReversed().forEach { saveCustomServer(it) }
           return@runCatching authorized.first()
         }
-        error("Invalid link or file. Please use a valid vless://, vmess://, ssh://, or paolock:// config.")
+        error("Invalid link or file. Please use a valid vless://, vmess://, ssh://, zivpn://, or paolock:// config.")
       }
     }
 
@@ -327,6 +327,50 @@ class ServerRepository(private val context: Context) {
       }
     }
 
+  suspend fun addZivpnServer(
+    name: String,
+    host: String,
+    portRange: String,
+    password: String,
+    obfs: String = "",
+    upMbps: Int = 100,
+    downMbps: Int = 100,
+    editingServerId: String? = null,
+  ): Result<VpnServer> =
+    withContext(Dispatchers.IO) {
+      runCatching {
+        val cleanHost = host.trim()
+        val cleanPassword = password.trim()
+        require(cleanHost.isNotEmpty()) { "Host / IP is required." }
+        require(cleanPassword.isNotEmpty()) { "Password is required." }
+        val parsedPorts =
+          VpnLinkParser.parseZivpnPortSpec(portRange)
+            ?: error("Enter a valid port or range (e.g. 6000-19999 or 5667).")
+        require(upMbps in 1..10_000) { "Upload Mbps must be between 1 and 10000." }
+        require(downMbps in 1..10_000) { "Download Mbps must be between 1 and 10000." }
+
+        if (editingServerId != null) {
+          val isTargetLocked =
+            allServersFlow.first().any { it.id == editingServerId && it.isLocked }
+          require(!isTargetLocked) { "Locked configs cannot be modified." }
+        }
+
+        val server =
+          VpnLinkParser.createZivpnServer(
+            name = name,
+            host = cleanHost,
+            portRange = parsedPorts.second,
+            password = cleanPassword,
+            obfs = obfs,
+            upMbps = upMbps,
+            downMbps = downMbps,
+            isCustom = true,
+          )
+        saveCustomServer(server, replaceServerId = editingServerId)
+        server
+      }
+    }
+
   private suspend fun saveCustomServer(server: VpnServer, replaceServerId: String? = null) {
     context.vpnDataStore.edit { prefs ->
       val existing = VpnLinkParser.fromStorageJson(prefs[KEY_CUSTOM_SERVERS].orEmpty())
@@ -380,7 +424,10 @@ class ServerRepository(private val context: Context) {
         val delay = XrayCoreAdapterImpl.measureDelay()
         if (delay != null) return@withContext delay
       }
-      if (server.protocol != VpnProtocol.SSH && XrayCoreAdapterImpl.isCoreAvailable) {
+      if (server.protocol != VpnProtocol.SSH &&
+        server.protocol != VpnProtocol.ZIVPN &&
+        XrayCoreAdapterImpl.isCoreAvailable
+      ) {
         val config = XrayConfigBuilder.buildConfig(server, enableTunInbound = false)
         val outboundDelay = XrayCoreAdapterImpl.measureOutboundDelay(config)
         if (outboundDelay != null) return@withContext outboundDelay

@@ -552,6 +552,50 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
+  fun addZivpnServer(
+    name: String,
+    host: String,
+    portRange: String,
+    password: String,
+    obfs: String,
+    upMbps: Int,
+    downMbps: Int,
+    editingServerId: String?,
+  ) {
+    viewModelScope.launch {
+      repository
+        .addZivpnServer(
+          name = name,
+          host = host,
+          portRange = portRange,
+          password = password,
+          obfs = obfs,
+          upMbps = upMbps,
+          downMbps = downMbps,
+          editingServerId = editingServerId,
+        )
+        .onSuccess { server ->
+          transientState.update {
+            it.copy(
+              showImportDialog = false,
+              editingServer = null,
+              statusBannerMessage =
+                if (editingServerId != null) {
+                  "Updated ZIVPN UDP Server: ${server.name}"
+                } else {
+                  "Added ZIVPN UDP Server: ${server.name}"
+                },
+            )
+          }
+        }
+        .onFailure { error ->
+          transientState.update {
+            it.copy(statusBannerMessage = error.message ?: "Invalid ZIVPN UDP settings.")
+          }
+        }
+    }
+  }
+
   fun showBannerMessage(message: String) {
     transientState.update { it.copy(statusBannerMessage = message) }
   }

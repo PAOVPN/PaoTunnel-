@@ -213,6 +213,7 @@ object VpnLinkParser {
             (candidate.startsWith("vless://", ignoreCase = true) ||
               candidate.startsWith("vmess://", ignoreCase = true) ||
               candidate.startsWith("ssh://", ignoreCase = true) ||
+              candidate.startsWith("zivpn://", ignoreCase = true) ||
               candidate.startsWith(ConfigCrypto.LOCKED_SCHEME, ignoreCase = true))
         }
         .orEmpty()
@@ -239,8 +240,64 @@ object VpnLinkParser {
         "vless" -> VpnProtocol.VLESS
         "vmess" -> VpnProtocol.VMESS
         "ssh" -> VpnProtocol.SSH
+        "zivpn", "zivpn_udp", "zivpn-udp", "hysteria" -> VpnProtocol.ZIVPN
         else -> return null
       }
+
+    if (protocol == VpnProtocol.ZIVPN) {
+      val host =
+        firstNonBlank(
+          obj.optString("host"),
+          obj.optString("address"),
+          obj.optString("add"),
+          obj.optString("ip"),
+          obj.optString("server"),
+        )
+      val portRangeRaw =
+        firstNonBlank(
+          obj.optString("portRange"),
+          obj.optString("zivpnPortRange"),
+          obj.optString("ports"),
+          obj.opt("port")?.toString(),
+        ).ifBlank { "6000-19999" }
+      val password =
+        firstNonBlank(
+          obj.optString("password"),
+          obj.optString("auth_str"),
+          obj.optString("auth"),
+          obj.optString("pass"),
+        )
+      val obfs =
+        firstNonBlank(obj.optString("obfs"), obj.optString("zivpnObfs"))
+      val upMbps =
+        parsePortValue(obj.opt("up_mbps")).takeIf { it > 0 }
+          ?: parsePortValue(obj.opt("upMbps")).takeIf { it > 0 }
+          ?: 100
+      val downMbps =
+        parsePortValue(obj.opt("down_mbps")).takeIf { it > 0 }
+          ?: parsePortValue(obj.opt("downMbps")).takeIf { it > 0 }
+          ?: 100
+      val parsedPorts = parseZivpnPortSpec(portRangeRaw) ?: return null
+      if (host.isEmpty() || password.isEmpty()) return null
+      val flag = obj.optString("flag").trim()
+      val displayName =
+        when {
+          overrideName.isNotEmpty() && flag.isNotEmpty() && !overrideName.contains(flag) ->
+            "$flag $overrideName"
+          overrideName.isNotEmpty() -> overrideName
+          else -> "ZIVPN · $host:${parsedPorts.second}"
+        }
+      return createZivpnServer(
+        name = displayName,
+        host = host,
+        portRange = parsedPorts.second,
+        password = password,
+        obfs = obfs,
+        upMbps = upMbps,
+        downMbps = downMbps,
+        isCustom = false,
+      ).copy(country = rawCountry)
+    }
 
     if (protocol == VpnProtocol.SSH) {
       val host =
@@ -386,6 +443,7 @@ object VpnLinkParser {
         if (cleaned.startsWith("vless://", ignoreCase = true) ||
           cleaned.startsWith("vmess://", ignoreCase = true) ||
           cleaned.startsWith("ssh://", ignoreCase = true) ||
+          cleaned.startsWith("zivpn://", ignoreCase = true) ||
           cleaned.startsWith(ConfigCrypto.LOCKED_SCHEME, ignoreCase = true)
         ) {
           parseUri(cleaned, isCustom = false)
@@ -403,6 +461,7 @@ object VpnLinkParser {
       trimmed.startsWith("vless://", ignoreCase = true) -> parseVless(trimmed, isCustom)
       trimmed.startsWith("vmess://", ignoreCase = true) -> parseVmess(trimmed, isCustom)
       trimmed.startsWith("ssh://", ignoreCase = true) -> parseSsh(trimmed, isCustom)
+      trimmed.startsWith("zivpn://", ignoreCase = true) -> parseZivpn(trimmed, isCustom)
       else -> null
     }
   }
@@ -547,6 +606,7 @@ object VpnLinkParser {
     }
     return when (server.protocol) {
       VpnProtocol.SSH -> toSshUri(server)
+      VpnProtocol.ZIVPN -> toZivpnUri(server)
       VpnProtocol.VLESS ->
         if (server.rawUri.trim().startsWith("vless://", ignoreCase = true)) {
           server.rawUri.trim()
@@ -560,6 +620,151 @@ object VpnLinkParser {
           toVmessUri(server)
         }
     }
+  }
+
+  fun parseZivpnPortSpec(rawPortSpec: String): Pair<Int, String>? {
+    val cleaned = rawPortSpec.replace(" ", "").trim()
+    if (cleaned.isEmpty()) return null
+    val segments = cleaned.split(",")
+    if (segments.any { it.isEmpty() }) return null
+    var firstPort: Int? = null
+    val normalizedSegments = mutableListOf<String>()
+    for (seg in segments) {
+      if (seg.contains('-')) {
+        val parts = seg.split('-')
+        if (parts.size != 2) return null
+        val start = parts[0].toIntOrNull() ?: return null
+        val end = parts[1].toIntOrNull() ?: return null
+        if (start !in 1..65535 || end !in 1..65535 || start > end) return null
+        if (firstPort == null) firstPort = start
+        normalizedSegments.add("$start-$end")
+      } else {
+        val single = seg.toIntOrNull() ?: return null
+        if (single !in 1..65535) return null
+        if (firstPort == null) firstPort = single
+        normalizedSegments.add(single.toString())
+      }
+    }
+    val resolvedPrimary = firstPort ?: return null
+    return resolvedPrimary to normalizedSegments.joinToString(",")
+  }
+
+  fun createZivpnServer(
+    name: String,
+    host: String,
+    portRange: String = "6000-19999",
+    password: String,
+    obfs: String = "",
+    upMbps: Int = 100,
+    downMbps: Int = 100,
+    isCustom: Boolean = true,
+  ): VpnServer {
+    val cleanHost = host.trim()
+    val parsedPorts = parseZivpnPortSpec(portRange) ?: (6000 to "6000-19999")
+    val cleanPassword = password.trim()
+    val cleanObfs = obfs.trim()
+    val cleanUp = upMbps.coerceIn(1, 10_000)
+    val cleanDown = downMbps.coerceIn(1, 10_000)
+    val displayName = name.trim().ifBlank { "ZIVPN · $cleanHost:${parsedPorts.second}" }
+    val id =
+      stableId("ZIVPN|$cleanHost|${parsedPorts.second}|$cleanPassword|$cleanObfs|$cleanUp|$cleanDown")
+    val server =
+      VpnServer(
+        id = id,
+        name = displayName,
+        protocol = VpnProtocol.ZIVPN,
+        address = cleanHost,
+        port = parsedPorts.first,
+        network = "udp",
+        tlsMode = "tls",
+        allowInsecure = true,
+        password = cleanPassword,
+        zivpnPortRange = parsedPorts.second,
+        zivpnObfs = cleanObfs,
+        zivpnUpMbps = cleanUp,
+        zivpnDownMbps = cleanDown,
+        isCustom = isCustom,
+      )
+    return server.copy(rawUri = toZivpnUri(server))
+  }
+
+  fun toZivpnUri(server: VpnServer): String {
+    val passPart = urlEncode(server.password.trim())
+    val hostPart =
+      if (server.address.contains(":") && !server.address.startsWith("[")) {
+        "[${server.address.trim()}]"
+      } else {
+        server.address.trim()
+      }
+    val portRange = server.effectiveZivpnPortRange
+    val primaryPort = if (server.port in 1..65535) server.port else 6000
+    val params = mutableListOf<String>()
+    params.add("portRange=${urlEncode(portRange)}")
+    if (server.zivpnObfs.isNotBlank()) {
+      params.add("obfs=${urlEncode(server.zivpnObfs.trim())}")
+    }
+    params.add("up=${server.zivpnUpMbps.coerceIn(1, 10_000)}")
+    params.add("down=${server.zivpnDownMbps.coerceIn(1, 10_000)}")
+    val remark = if (server.name.isNotBlank()) "#${urlEncode(server.name)}" else ""
+    return "zivpn://$passPart@$hostPart:$primaryPort?${params.joinToString("&")}$remark"
+  }
+
+  private fun parseZivpn(uri: String, isCustom: Boolean): VpnServer? {
+    val body = uri.substring("zivpn://".length)
+    val fragmentSplit = body.split("#", limit = 2)
+    val beforeFragment = fragmentSplit[0]
+    val rawRemark = if (fragmentSplit.size > 1) urlDecode(fragmentSplit[1]) else ""
+
+    val querySplit = beforeFragment.split("?", limit = 2)
+    val authority = querySplit[0]
+    val queryStr = if (querySplit.size > 1) querySplit[1] else ""
+    val params = parseQueryParams(queryStr)
+
+    val atIndex = authority.lastIndexOf('@')
+    if (atIndex <= 0) return null
+    val rawPassword = urlDecode(authority.substring(0, atIndex)).trim()
+    val hostPortPart = authority.substring(atIndex + 1).trim()
+
+    val (host, authorityPortSpec) =
+      if (hostPortPart.startsWith("[")) {
+        val closeBracket = hostPortPart.indexOf(']')
+        if (closeBracket <= 1) return null
+        val h = hostPortPart.substring(1, closeBracket).trim()
+        val after = hostPortPart.substring(closeBracket + 1).substringBefore('/').trim()
+        val pSpec = if (after.startsWith(":")) after.substring(1).trim() else ""
+        h to pSpec
+      } else {
+        val colon = hostPortPart.lastIndexOf(':')
+        if (colon > 0) {
+          val h = hostPortPart.substring(0, colon).trim()
+          val pSpec = hostPortPart.substring(colon + 1).substringBefore('/').trim()
+          h to pSpec
+        } else {
+          hostPortPart.substringBefore('/').trim() to ""
+        }
+      }
+
+    val rawPortSpec =
+      firstNonBlank(params["portRange"], params["ports"], authorityPortSpec).ifBlank { "6000-19999" }
+    val parsedPorts = parseZivpnPortSpec(rawPortSpec) ?: return null
+    if (host.isEmpty() || rawPassword.isEmpty()) return null
+
+    val obfs = firstNonBlank(params["obfs"], params["obfsParam"])
+    val upMbps =
+      firstNonBlank(params["up"], params["up_mbps"], params["upMbps"]).toIntOrNull()?.coerceIn(1, 10_000) ?: 100
+    val downMbps =
+      firstNonBlank(params["down"], params["down_mbps"], params["downMbps"]).toIntOrNull()?.coerceIn(1, 10_000) ?: 100
+
+    return createZivpnServer(
+      name = rawRemark,
+      host = host,
+      portRange = parsedPorts.second,
+      password = rawPassword,
+      obfs = obfs,
+      upMbps = upMbps,
+      downMbps = downMbps,
+      isCustom = isCustom,
+    ).copy(rawUri = uri)
   }
 
   private fun toVlessUri(server: VpnServer): String {
@@ -963,6 +1168,10 @@ object VpnLinkParser {
           put("slowDnsServerIp", s.slowDnsServerIp)
           put("slowDnsNameserver", s.slowDnsNameserver)
           put("slowDnsPublicKey", s.slowDnsPublicKey)
+          put("zivpnPortRange", s.zivpnPortRange)
+          put("zivpnObfs", s.zivpnObfs)
+          put("zivpnUpMbps", s.zivpnUpMbps)
+          put("zivpnDownMbps", s.zivpnDownMbps)
           put("rawUri", if (s.isLocked && !ConfigCrypto.isLockedUri(s.rawUri)) "" else s.rawUri)
           put("country", s.country)
           if (s.lockedDeviceId.isNotBlank()) put("lockedDeviceId", s.lockedDeviceId)
@@ -1026,6 +1235,10 @@ object VpnLinkParser {
                 slowDnsServerIp = o.optString("slowDnsServerIp", ""),
                 slowDnsNameserver = o.optString("slowDnsNameserver", ""),
                 slowDnsPublicKey = o.optString("slowDnsPublicKey", ""),
+                zivpnPortRange = o.optString("zivpnPortRange", ""),
+                zivpnObfs = o.optString("zivpnObfs", ""),
+                zivpnUpMbps = o.optInt("zivpnUpMbps", 100).coerceIn(1, 10_000),
+                zivpnDownMbps = o.optInt("zivpnDownMbps", 100).coerceIn(1, 10_000),
                 rawUri = if (locked && !ConfigCrypto.isLockedUri(storedRawUri)) "" else storedRawUri,
                 country = o.optString("country", ""),
                 lockedDeviceId = DeviceIdManager.normalizeHardwareId(o.optString("lockedDeviceId", "")),

@@ -42,6 +42,8 @@ object XrayConfigBuilder {
     )
 
     val isSsh = server.protocol == VpnProtocol.SSH
+    val isZivpn = server.protocol == VpnProtocol.ZIVPN
+    val usesLocalSocksTunnel = isSsh || isZivpn
     val mappedDomain = resolvePlainVlessMappedDomain(server)
     root.put(
       "dns",
@@ -84,7 +86,7 @@ object XrayConfigBuilder {
         }
       )
     }
-    if (!isSsh) {
+    if (!usesLocalSocksTunnel) {
       inbounds.put(
         JSONObject().apply {
           put("tag", "socks-in")
@@ -275,7 +277,8 @@ object XrayConfigBuilder {
         outbound.put("streamSettings", buildStreamSettings(server))
         outbound.put("mux", JSONObject().put("enabled", false))
       }
-      VpnProtocol.SSH -> {
+      VpnProtocol.SSH,
+      VpnProtocol.ZIVPN -> {
         outbound.put("protocol", "socks")
         val socksServer =
           JSONObject().apply {

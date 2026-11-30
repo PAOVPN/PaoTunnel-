@@ -27,6 +27,7 @@ import com.example.vpn.security.DeviceIdManager
 import com.example.vpn.security.SecurityGuard
 import com.example.vpn.ssh.SlowDnsManager
 import com.example.vpn.ssh.SshTunnelManager
+import com.example.vpn.zivpn.ZivpnManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -110,6 +111,7 @@ class XrayVpnService : VpnService() {
             XrayCoreAdapterImpl.stop()
             SshTunnelManager.stop()
             SlowDnsManager.stop()
+            ZivpnManager.stop()
             runCatching { vpnInterface?.close() }
             vpnInterface = null
 
@@ -147,11 +149,15 @@ class XrayVpnService : VpnService() {
 
             val isSsh = server.protocol == VpnProtocol.SSH
             val isSlowDns = server.isSlowDns
+            val isZivpn = server.protocol == VpnProtocol.ZIVPN
             if (isSsh) {
               if (isSlowDns) {
                 SlowDnsManager.start(applicationContext, server).getOrThrow()
               }
               SshTunnelManager.start(server, SshTunnelManager.DEFAULT_LOCAL_SOCKS_PORT)
+                .getOrThrow()
+            } else if (isZivpn) {
+              ZivpnManager.start(applicationContext, server, ZivpnManager.LOCAL_SOCKS_PORT)
                 .getOrThrow()
             }
 
@@ -174,11 +180,13 @@ class XrayVpnService : VpnService() {
                 ?: error("Failed to establish Android VPN interface.")
 
             vpnInterface = tunPfd
+            val localSocksPort =
+              if (isZivpn) ZivpnManager.LOCAL_SOCKS_PORT else SshTunnelManager.DEFAULT_LOCAL_SOCKS_PORT
             val configJson =
               XrayConfigBuilder.buildConfig(
                 server = server,
                 enableTunInbound = true,
-                sshLocalSocksPort = SshTunnelManager.DEFAULT_LOCAL_SOCKS_PORT,
+                sshLocalSocksPort = localSocksPort,
               )
 
             val result =
@@ -195,7 +203,7 @@ class XrayVpnService : VpnService() {
                         connectedAtElapsedMs = SystemClock.elapsedRealtime(),
                       )
                       startForegroundNotification(server.name, connecting = false)
-                      startTrafficPolling(isSsh, isSlowDns)
+                      startTrafficPolling(isSsh, isSlowDns, isZivpn)
                     }
 
                     override fun onCoreStopped() {
@@ -222,7 +230,7 @@ class XrayVpnService : VpnService() {
                 connectedAtElapsedMs = SystemClock.elapsedRealtime(),
               )
               startForegroundNotification(server.name, connecting = false)
-              startTrafficPolling(isSsh, isSlowDns)
+              startTrafficPolling(isSsh, isSlowDns, isZivpn)
             }
           }
           .onFailure { error ->
@@ -232,6 +240,7 @@ class XrayVpnService : VpnService() {
             XrayCoreAdapterImpl.stop()
             SshTunnelManager.stop()
             SlowDnsManager.stop()
+            ZivpnManager.stop()
             VpnStateHolder.setDisconnected("Connection Failed")
             stopForegroundCompat()
             stopSelf()
@@ -239,7 +248,7 @@ class XrayVpnService : VpnService() {
       }
   }
 
-  private fun startTrafficPolling(isSsh: Boolean, isSlowDns: Boolean) {
+  private fun startTrafficPolling(isSsh: Boolean, isSlowDns: Boolean, isZivpn: Boolean) {
     statsJob?.cancel()
     statsJob =
       serviceScope.launch {
@@ -247,7 +256,8 @@ class XrayVpnService : VpnService() {
           isActive &&
             XrayCoreAdapterImpl.isRunning &&
             (!isSsh || SshTunnelManager.isRunning) &&
-            (!isSlowDns || SlowDnsManager.isRunning)
+            (!isSlowDns || SlowDnsManager.isRunning) &&
+            (!isZivpn || ZivpnManager.isRunning)
         ) {
           val (up, down) =
             if (isSsh) {
@@ -258,8 +268,13 @@ class XrayVpnService : VpnService() {
           VpnStateHolder.updateTrafficStats(up, down)
           delay(1000L)
         }
-        if (isActive && ((isSsh && !SshTunnelManager.isRunning) || (isSlowDns && !SlowDnsManager.isRunning))) {
-          disconnectAndStop()
+        if (
+          isActive &&
+            ((isSsh && !SshTunnelManager.isRunning) ||
+              (isSlowDns && !SlowDnsManager.isRunning) ||
+              (isZivpn && !ZivpnManager.isRunning))
+        ) {
+          disconnectAndStop("Connection Failed")
         }
       }
   }
@@ -272,6 +287,7 @@ class XrayVpnService : VpnService() {
       XrayCoreAdapterImpl.stop()
       SshTunnelManager.stop()
       SlowDnsManager.stop()
+      ZivpnManager.stop()
       runCatching { vpnInterface?.close() }
       vpnInterface = null
       VpnStateHolder.setDisconnected(errorMessage)
@@ -291,6 +307,7 @@ class XrayVpnService : VpnService() {
     XrayCoreAdapterImpl.stop()
     SshTunnelManager.stop()
     SlowDnsManager.stop()
+    ZivpnManager.stop()
     runCatching { vpnInterface?.close() }
     vpnInterface = null
     serviceScope.cancel()

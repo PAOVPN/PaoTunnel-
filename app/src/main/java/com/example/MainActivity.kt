@@ -134,6 +134,18 @@ class MainActivity : ComponentActivity() {
               editingServerId = editingId,
             )
           },
+          onAddZivpnServer = { name, host, portRange, password, obfs, upMbps, downMbps, editingId ->
+            viewModel.addZivpnServer(
+              name = name,
+              host = host,
+              portRange = portRange,
+              password = password,
+              obfs = obfs,
+              upMbps = upMbps,
+              downMbps = downMbps,
+              editingServerId = editingId,
+            )
+          },
           onDeleteCustomServer = { id -> viewModel.deleteCustomServer(id) },
           onShowMessage = { msg -> viewModel.showBannerMessage(msg) },
           onDismissMessage = { viewModel.dismissBannerMessage() },

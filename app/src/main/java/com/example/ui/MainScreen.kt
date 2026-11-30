@@ -132,6 +132,7 @@ import com.example.ui.theme.SpaceGroteskFamily
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.VioletUdp
 import com.example.vpn.crypto.ConfigCrypto
 import com.example.vpn.model.SshTunnelMode
 import com.example.vpn.model.TrafficStats
@@ -175,6 +176,16 @@ fun MainScreen(
     slowDnsPublicKey: String,
     editingServerId: String?,
   ) -> Unit,
+  onAddZivpnServer: (
+    name: String,
+    host: String,
+    portRange: String,
+    password: String,
+    obfs: String,
+    upMbps: Int,
+    downMbps: Int,
+    editingServerId: String?,
+  ) -> Unit = { _, _, _, _, _, _, _, _ -> },
   onDeleteCustomServer: (String) -> Unit,
   onShowMessage: (String) -> Unit,
   onDismissMessage: () -> Unit,
@@ -465,6 +476,7 @@ fun MainScreen(
       onDismiss = onCloseImportDialog,
       onImportLink = onImportLink,
       onAddSshServer = onAddSshServer,
+      onAddZivpnServer = onAddZivpnServer,
       isAdminMode = uiState.isAdminMode,
       onExportServer = { server -> onOpenExportDialog(server) },
     )
@@ -1280,7 +1292,7 @@ private fun ServerSelectorDropdown(
                         modifier = Modifier.size(17.dp),
                       )
                     }
-                    if (server.protocol == VpnProtocol.SSH) {
+                    if (server.protocol == VpnProtocol.SSH || server.protocol == VpnProtocol.ZIVPN) {
                       IconButton(
                         onClick = {
                           expanded = false
@@ -1290,8 +1302,8 @@ private fun ServerSelectorDropdown(
                       ) {
                         Icon(
                           imageVector = Icons.Rounded.Tune,
-                          contentDescription = "Edit SSH config",
-                          tint = AmberConnecting,
+                          contentDescription = "Edit server config",
+                          tint = if (server.protocol == VpnProtocol.ZIVPN) VioletUdp else AmberConnecting,
                           modifier = Modifier.size(17.dp),
                         )
                       }
@@ -1468,6 +1480,7 @@ private fun ServerFlagAvatar(server: VpnServer, size: Dp) {
       VpnProtocol.VLESS -> CyanPulse.copy(alpha = 0.40f)
       VpnProtocol.VMESS -> EmeraldShield.copy(alpha = 0.40f)
       VpnProtocol.SSH -> AmberConnecting.copy(alpha = 0.40f)
+      VpnProtocol.ZIVPN -> VioletUdp.copy(alpha = 0.45f)
     }
 
   Box(
@@ -1512,6 +1525,7 @@ private fun ProtocolBadge(protocol: VpnProtocol) {
       VpnProtocol.VLESS -> CyanPulse
       VpnProtocol.VMESS -> EmeraldShield
       VpnProtocol.SSH -> AmberConnecting
+      VpnProtocol.ZIVPN -> VioletUdp
     }
   val bg = fg.copy(alpha = 0.16f)
   Box(

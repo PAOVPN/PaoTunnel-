@@ -6,6 +6,7 @@ enum class VpnProtocol(val displayName: String) {
   VLESS("VLESS"),
   VMESS("VMess"),
   SSH("SSH"),
+  ZIVPN("ZIVPN UDP"),
 }
 
 enum class SshTunnelMode(val displayName: String) {
@@ -67,6 +68,10 @@ data class VpnServer(
   val slowDnsServerIp: String = "",
   val slowDnsNameserver: String = "",
   val slowDnsPublicKey: String = "",
+  val zivpnPortRange: String = "",
+  val zivpnObfs: String = "",
+  val zivpnUpMbps: Int = 100,
+  val zivpnDownMbps: Int = 100,
   val rawUri: String = "",
   val country: String = "",
   val lockedDeviceId: String = "",
@@ -84,6 +89,20 @@ data class VpnServer(
   val isSlowDns: Boolean
     get() = protocol == VpnProtocol.SSH && sshTunnelMode == SshTunnelMode.SLOW_DNS
 
+  val effectiveZivpnPortRange: String
+    get() =
+      zivpnPortRange.trim().ifBlank {
+        if (port in 1..65535) port.toString() else "6000-19999"
+      }
+
+  val effectiveZivpnServerSpec: String
+    get() {
+      val cleanHost = address.trim()
+      val hostPart =
+        if (cleanHost.contains(":") && !cleanHost.startsWith("[")) "[$cleanHost]" else cleanHost
+      return "$hostPart:$effectiveZivpnPortRange"
+    }
+
   val homeDisplaySubtitle: String
     get() =
       when (protocol) {
@@ -93,11 +112,17 @@ data class VpnServer(
           } else {
             "SSH • Protected Config"
           }
+        VpnProtocol.ZIVPN -> "ZIVPN UDP • Protected Config"
         VpnProtocol.VLESS, VpnProtocol.VMESS -> "V2Ray • Protected"
       }
 
   val transportSummary: String
     get() {
+      if (protocol == VpnProtocol.ZIVPN) {
+        val up = zivpnUpMbps.coerceAtLeast(1)
+        val down = zivpnDownMbps.coerceAtLeast(1)
+        return if (zivpnObfs.isNotBlank()) "UDP · OBFS · $up/${down}M" else "UDP · $up/${down}M"
+      }
       if (protocol == VpnProtocol.SSH) {
         if (sshTunnelMode == SshTunnelMode.SLOW_DNS) {
           val userPrefix = if (username.isNotBlank()) "$username · " else ""

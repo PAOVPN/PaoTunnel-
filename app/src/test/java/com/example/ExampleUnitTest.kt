@@ -627,4 +627,101 @@ class ExampleUnitTest {
     com.example.vpn.service.VpnDebugLogStore.clear()
     assertTrue(com.example.vpn.service.VpnDebugLogStore.logs.value.isEmpty())
   }
+
+  @Test
+  fun zivpnManager_buildsValidHysteriaUdpJsonAndCommand() {
+    val server =
+      com.example.vpn.parser.VpnLinkParser.createZivpnServer(
+        name = "SG ZIVPN",
+        host = "157.85.103.29",
+        portRange = "6000-19999",
+        password = "zivpn_\"secret\"_pass",
+        obfs = "zivpn_obfs",
+        upMbps = 100,
+        downMbps = 100,
+        isCustom = true,
+      )
+
+    assertEquals(com.example.vpn.model.VpnProtocol.ZIVPN, server.protocol)
+    assertEquals(6000, server.port)
+    assertEquals("6000-19999", server.effectiveZivpnPortRange)
+    assertEquals("157.85.103.29:6000-19999", server.effectiveZivpnServerSpec)
+    assertEquals("ZIVPN UDP • Protected Config", server.homeDisplaySubtitle)
+
+    val hyJson = com.example.vpn.zivpn.ZivpnManager.buildConfigJson(server, 10808)
+    assertTrue(hyJson.contains("\"server\": \"157.85.103.29:6000-19999\""))
+    assertTrue(hyJson.contains("\"protocol\": \"udp\""))
+    assertTrue(hyJson.contains("\"auth_str\": \"zivpn_\\\"secret\\\"_pass\""))
+    assertTrue(hyJson.contains("\"obfs\": \"zivpn_obfs\""))
+    assertTrue(hyJson.contains("\"up_mbps\": 100"))
+    assertTrue(hyJson.contains("\"down_mbps\": 100"))
+    assertTrue(hyJson.contains("\"insecure\": true"))
+    assertTrue(hyJson.contains("\"listen\": \"127.0.0.1:10808\""))
+
+    val noObfsJson = com.example.vpn.zivpn.ZivpnManager.buildConfigJson(server.copy(zivpnObfs = ""))
+    assertFalse(noObfsJson.contains("\"obfs\""))
+
+    assertEquals(
+      listOf("/data/app/lib/arm64/libhysteria.so", "client", "--no-check", "-c", "/cache/zivpn_config.json"),
+      com.example.vpn.zivpn.ZivpnManager.buildCommand("/data/app/lib/arm64/libhysteria.so", "/cache/zivpn_config.json"),
+    )
+  }
+
+  @Test
+  fun zivpn_parsesPortRangesShareUriAndEncryptsVipLockWithDeviceAndExpiry() {
+    assertEquals(6000 to "6000-19999", com.example.vpn.parser.VpnLinkParser.parseZivpnPortSpec("6000-19999"))
+    assertEquals(5667 to "5667", com.example.vpn.parser.VpnLinkParser.parseZivpnPortSpec("5667"))
+    assertEquals(443 to "443,6000-19999", com.example.vpn.parser.VpnLinkParser.parseZivpnPortSpec("443, 6000-19999"))
+    assertEquals(null, com.example.vpn.parser.VpnLinkParser.parseZivpnPortSpec("19999-6000"))
+    assertEquals(null, com.example.vpn.parser.VpnLinkParser.parseZivpnPortSpec("70000"))
+
+    val zivpnServer =
+      com.example.vpn.parser.VpnLinkParser.createZivpnServer(
+        name = "MM ZIVPN VIP",
+        host = "103.21.10.5",
+        portRange = "6000-19999",
+        password = "pao_udp_pass",
+        obfs = "ziobfs",
+        upMbps = 120,
+        downMbps = 250,
+        isCustom = true,
+      )
+
+    val shareUri = com.example.vpn.parser.VpnLinkParser.toShareUri(zivpnServer, locked = false)
+    assertTrue(shareUri.startsWith("zivpn://"))
+    val parsedRoundTrip = com.example.vpn.parser.VpnLinkParser.parseUri(shareUri, isCustom = true)!!
+    assertEquals(com.example.vpn.model.VpnProtocol.ZIVPN, parsedRoundTrip.protocol)
+    assertEquals("103.21.10.5", parsedRoundTrip.address)
+    assertEquals("6000-19999", parsedRoundTrip.zivpnPortRange)
+    assertEquals("pao_udp_pass", parsedRoundTrip.password)
+    assertEquals("ziobfs", parsedRoundTrip.zivpnObfs)
+    assertEquals(120, parsedRoundTrip.zivpnUpMbps)
+    assertEquals(250, parsedRoundTrip.zivpnDownMbps)
+
+    val buyerId = com.example.vpn.security.DeviceIdManager.formatDeviceIdFromSeed("zivpn-buyer-01")
+    val expiryEpochMs = 1_850_000_000_000L
+    val lockedLink =
+      com.example.vpn.parser.VpnLinkParser.toShareUri(
+        server = zivpnServer,
+        locked = true,
+        lockedDeviceId = buyerId,
+        expiresAtEpochMs = expiryEpochMs,
+      )
+    assertTrue(lockedLink.startsWith("paolock://"))
+    assertFalse(lockedLink.contains("103.21.10.5"))
+    assertFalse(lockedLink.contains("pao_udp_pass"))
+    assertFalse(lockedLink.contains("ziobfs"))
+
+    val decrypted = com.example.vpn.crypto.ConfigCrypto.decryptLinkToServer(lockedLink, isCustom = true)!!
+    assertTrue(decrypted.isLocked)
+    assertEquals(com.example.vpn.model.VpnProtocol.ZIVPN, decrypted.protocol)
+    assertEquals("103.21.10.5", decrypted.address)
+    assertEquals("6000-19999", decrypted.zivpnPortRange)
+    assertEquals("pao_udp_pass", decrypted.password)
+    assertEquals("ziobfs", decrypted.zivpnObfs)
+    assertEquals(120, decrypted.zivpnUpMbps)
+    assertEquals(250, decrypted.zivpnDownMbps)
+    assertEquals(buyerId, decrypted.lockedDeviceId)
+    assertEquals(expiryEpochMs, decrypted.expiresAtEpochMs)
+  }
 }
