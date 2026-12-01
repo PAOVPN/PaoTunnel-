@@ -126,8 +126,7 @@ object ZivpnManager {
   }
 
   fun buildCommand(binaryPath: String, configFilePath: String): List<String> {
-    return listOf(binaryPath, "client", "--no-check", "-c", configFilePath)
-  }
+    return listOf(binaryPath, "client", "-c", configFilePath)}
 
   private fun resolveHostForAndroidGo(host: String): Pair<String?, String> {
     val cleanHost = host.trim()
