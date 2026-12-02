@@ -149,6 +149,7 @@ internal class PayloadSocketFactory(
 
     val socket = Socket()
     socket.tcpNoDelay = true
+    socket.keepAlive = true
     socket.soTimeout = connectTimeoutMs
     socket.connect(InetSocketAddress(dialHost, dialPort), connectTimeoutMs)
 
@@ -205,6 +206,12 @@ internal class PayloadSocketFactory(
       }
 
       override fun getTcpNoDelay(): Boolean = socket.tcpNoDelay
+
+      override fun setKeepAlive(on: Boolean) {
+        socket.keepAlive = on
+      }
+
+      override fun getKeepAlive(): Boolean = socket.keepAlive
 
       override fun shutdownInput() = socket.shutdownInput()
 

@@ -671,7 +671,7 @@ class ExampleUnitTest {
     assertTrue(customJson.contains("\"recv_window\": 16777216"))
 
     assertEquals(
-      listOf("/data/app/lib/arm64/libhysteria.so", "client", "--no-check", "-c", "/cache/zivpn_config.json"),
+      listOf("/data/app/lib/arm64/libhysteria.so", "client", "-c", "/cache/zivpn_config.json"),
       com.example.vpn.zivpn.ZivpnManager.buildCommand("/data/app/lib/arm64/libhysteria.so", "/cache/zivpn_config.json"),
     )
   }
@@ -735,5 +735,44 @@ class ExampleUnitTest {
     assertEquals(4, decrypted.zivpnRecvWindow)
     assertEquals(buyerId, decrypted.lockedDeviceId)
     assertEquals(expiryEpochMs, decrypted.expiresAtEpochMs)
+  }
+
+  @Test
+  fun sshKeepAliveAndAutoReconnectPolicy_configuredFor30sAndSafeBackoff() {
+    assertEquals(30_000L, com.example.vpn.ssh.SshTunnelManager.KEEP_ALIVE_INTERVAL_MS)
+    assertEquals(3, com.example.vpn.ssh.SshTunnelManager.KEEP_ALIVE_MAX_MISSED)
+
+    assertEquals(5, com.example.vpn.service.XrayVpnService.MAX_RECONNECT_ATTEMPTS)
+    assertEquals(2_000L, com.example.vpn.service.XrayVpnService.reconnectDelayMs(1))
+    assertEquals(4_000L, com.example.vpn.service.XrayVpnService.reconnectDelayMs(2))
+    assertEquals(8_000L, com.example.vpn.service.XrayVpnService.reconnectDelayMs(3))
+    assertEquals(12_000L, com.example.vpn.service.XrayVpnService.reconnectDelayMs(4))
+    assertEquals(15_000L, com.example.vpn.service.XrayVpnService.reconnectDelayMs(5))
+
+    assertTrue(
+      com.example.vpn.service.XrayVpnService.isFatalNonRetryableError(
+        com.example.vpn.crypto.ConfigCrypto.CONFIG_EXPIRED_ERROR
+      )
+    )
+    assertTrue(
+      com.example.vpn.service.XrayVpnService.isFatalNonRetryableError(
+        com.example.vpn.security.DeviceIdManager.DEVICE_MISMATCH_ERROR
+      )
+    )
+    assertFalse(
+      com.example.vpn.service.XrayVpnService.isFatalNonRetryableError(
+        "SSH tunnel connection dropped"
+      )
+    )
+
+    com.example.vpn.service.VpnStateHolder.setConnecting(
+      serverId = "s1",
+      serverName = "SG SSH",
+      statusNote = "Reconnecting (1/5)…",
+    )
+    assertEquals("Reconnecting (1/5)…", com.example.vpn.service.VpnStateHolder.state.value.statusNote)
+    com.example.vpn.service.VpnStateHolder.setConnected("s1", "SG SSH", 1234L)
+    assertEquals(null, com.example.vpn.service.VpnStateHolder.state.value.statusNote)
+    com.example.vpn.service.VpnStateHolder.setDisconnected()
   }
 }

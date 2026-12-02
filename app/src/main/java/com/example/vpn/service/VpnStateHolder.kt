@@ -14,7 +14,11 @@ object VpnStateHolder {
     MutableStateFlow(VpnRuntimeState(coreAvailable = XrayCoreAdapterImpl.isCoreAvailable))
   val state: StateFlow<VpnRuntimeState> = _state.asStateFlow()
 
-  fun setConnecting(serverId: String, serverName: String) {
+  fun setConnecting(
+    serverId: String,
+    serverName: String,
+    statusNote: String? = null,
+  ) {
     _state.update {
       it.copy(
         connectionState = VpnConnectionState.CONNECTING,
@@ -23,6 +27,7 @@ object VpnStateHolder {
         connectedAtElapsedMs = null,
         trafficStats = TrafficStats(),
         errorMessage = null,
+        statusNote = statusNote,
         zivpnDiagnosticError = null,
       )
     }
@@ -36,13 +41,19 @@ object VpnStateHolder {
         activeServerName = serverName,
         connectedAtElapsedMs = connectedAtElapsedMs,
         errorMessage = null,
+        statusNote = null,
         zivpnDiagnosticError = null,
       )
     }
   }
 
   fun setDisconnecting() {
-    _state.update { it.copy(connectionState = VpnConnectionState.DISCONNECTING) }
+    _state.update {
+      it.copy(
+        connectionState = VpnConnectionState.DISCONNECTING,
+        statusNote = null,
+      )
+    }
   }
 
   fun setDisconnected(
@@ -57,6 +68,7 @@ object VpnStateHolder {
         connectedAtElapsedMs = null,
         trafficStats = TrafficStats(),
         errorMessage = errorMessage,
+        statusNote = null,
         zivpnDiagnosticError = zivpnDiagnosticError,
       )
     }
@@ -87,6 +99,7 @@ object VpnStateHolder {
             it.connectionState
           },
         errorMessage = null,
+        statusNote = null,
         zivpnDiagnosticError = null,
       )
     }

@@ -1,6 +1,7 @@
 package com.example.vpn.ssh
 
 import com.example.vpn.model.VpnServer
+import com.example.vpn.service.VpnDebugLogStore
 import com.jcraft.jsch.ChannelDirectTCPIP
 import com.jcraft.jsch.JSch
 import com.jcraft.jsch.Session
@@ -22,20 +23,27 @@ import java.util.concurrent.atomic.AtomicLong
 object SshTunnelManager {
 
   const val DEFAULT_LOCAL_SOCKS_PORT = 10808
+  const val KEEP_ALIVE_INTERVAL_MS = 30_000L
+  const val KEEP_ALIVE_MAX_MISSED = 3
 
   private var session: Session? = null
   private var serverSocket: ServerSocket? = null
   private var acceptThread: Thread? = null
+  private var keepAliveThread: Thread? = null
   private val running = AtomicBoolean(false)
   private val relayExecutor = Executors.newCachedThreadPool()
 
   private val totalUplinkBytes = AtomicLong(0L)
   private val totalDownlinkBytes = AtomicLong(0L)
+  private val keepAlivePacketsSent = AtomicLong(0L)
   private var lastReportedUplink = 0L
   private var lastReportedDownlink = 0L
 
   val isRunning: Boolean
     get() = running.get() && session?.isConnected == true && serverSocket?.isClosed == false
+
+  val sentKeepAliveCount: Long
+    get() = keepAlivePacketsSent.get()
 
   @Synchronized
   fun start(
@@ -46,6 +54,7 @@ object SshTunnelManager {
     return runCatching {
       totalUplinkBytes.set(0L)
       totalDownlinkBytes.set(0L)
+      keepAlivePacketsSent.set(0L)
       lastReportedUplink = 0L
       lastReportedDownlink = 0L
 
@@ -69,8 +78,8 @@ object SshTunnelManager {
       }
       val timeoutMs = if (isSlowDns) 30_000 else 20_000
       sshSession.setTimeout(timeoutMs)
-      sshSession.setServerAliveInterval(15_000)
-      sshSession.setServerAliveCountMax(3)
+      sshSession.setServerAliveInterval(KEEP_ALIVE_INTERVAL_MS.toInt())
+      sshSession.setServerAliveCountMax(KEEP_ALIVE_MAX_MISSED)
       sshSession.connect(timeoutMs)
 
       val boundSocket =
@@ -81,6 +90,10 @@ object SshTunnelManager {
       session = sshSession
       serverSocket = boundSocket
       running.set(true)
+      VpnDebugLogStore.append(
+        "SSH",
+        "Connected ${server.address}:${server.port} (Keep-Alive every ${KEEP_ALIVE_INTERVAL_MS / 1000}s)",
+      )
 
       val acceptor =
         Thread(
@@ -100,14 +113,65 @@ object SshTunnelManager {
           .apply { isDaemon = true }
       acceptThread = acceptor
       acceptor.start()
+
+      val keepAlive =
+        Thread(
+            {
+              runKeepAliveLoop(sshSession, boundSocket)
+            },
+            "pao-ssh-keepalive",
+          )
+          .apply { isDaemon = true }
+      keepAliveThread = keepAlive
+      keepAlive.start()
     }.onFailure {
       stop()
     }
   }
 
+  private fun runKeepAliveLoop(sshSession: Session, boundSocket: ServerSocket) {
+    var missedCount = 0
+    while (running.get() && !Thread.currentThread().isInterrupted) {
+      try {
+        Thread.sleep(KEEP_ALIVE_INTERVAL_MS)
+      } catch (_: InterruptedException) {
+        break
+      }
+      if (!running.get()) break
+      if (!sshSession.isConnected) {
+        VpnDebugLogStore.append("SSH-KA", "SSH session disconnected; triggering tunnel teardown")
+        forceDropFromKeepAlive(sshSession, boundSocket)
+        break
+      }
+      try {
+        sshSession.sendKeepAliveMsg()
+        keepAlivePacketsSent.incrementAndGet()
+        missedCount = 0
+      } catch (err: Exception) {
+        missedCount++
+        VpnDebugLogStore.append(
+          "SSH-KA",
+          "Keep-Alive packet failed ($missedCount/$KEEP_ALIVE_MAX_MISSED): ${err.message ?: err.javaClass.simpleName}",
+        )
+        if (!sshSession.isConnected || missedCount >= KEEP_ALIVE_MAX_MISSED) {
+          forceDropFromKeepAlive(sshSession, boundSocket)
+          break
+        }
+      }
+    }
+  }
+
+  private fun forceDropFromKeepAlive(sshSession: Session, boundSocket: ServerSocket) {
+    running.set(false)
+    runCatching { boundSocket.close() }
+    runCatching { sshSession.disconnect() }
+  }
+
   @Synchronized
   fun stop() {
     running.set(false)
+    runCatching { keepAliveThread?.interrupt() }
+    keepAliveThread = null
     runCatching { serverSocket?.close() }
     serverSocket = null
     runCatching { acceptThread?.interrupt() }

@@ -172,6 +172,7 @@ data class VpnRuntimeState(
   val connectedAtElapsedMs: Long? = null,
   val trafficStats: TrafficStats = TrafficStats(),
   val errorMessage: String? = null,
+  val statusNote: String? = null,
   val zivpnDiagnosticError: String? = null,
   val coreAvailable: Boolean = true,
 )

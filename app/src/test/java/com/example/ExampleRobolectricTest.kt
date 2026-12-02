@@ -323,7 +323,7 @@ class ExampleRobolectricTest {
     assertEquals("hu``hqbs", hyDefaultObfsJson.getString("obfs"))
 
     assertEquals(
-      listOf("/data/app/lib/arm64/libhysteria.so", "client", "--no-check", "-c", "/cache/zivpn_config.json"),
+      listOf("/data/app/lib/arm64/libhysteria.so", "client", "-c", "/cache/zivpn_config.json"),
       com.example.vpn.zivpn.ZivpnManager.buildCommand("/data/app/lib/arm64/libhysteria.so", "/cache/zivpn_config.json"),
     )
 

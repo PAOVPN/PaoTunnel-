@@ -440,6 +440,7 @@ fun MainScreen(
               connectionState = runtime.connectionState,
               connectedAtElapsedMs = runtime.connectedAtElapsedMs,
               activeServerName = runtime.activeServerName ?: uiState.selectedServer?.name,
+              statusNote = runtime.statusNote,
               accentColor = accentColor,
             )
           }
@@ -1705,6 +1706,7 @@ private fun ConnectionStatusSummary(
   connectionState: VpnConnectionState,
   connectedAtElapsedMs: Long?,
   activeServerName: String?,
+  statusNote: String?,
   accentColor: Color,
 ) {
   var elapsedSeconds by remember(connectedAtElapsedMs, connectionState) { mutableLongStateOf(0L) }
@@ -1723,7 +1725,8 @@ private fun ConnectionStatusSummary(
   val statusText =
     when (connectionState) {
       VpnConnectionState.CONNECTED -> stringResource(R.string.status_connected)
-      VpnConnectionState.CONNECTING -> stringResource(R.string.status_connecting)
+      VpnConnectionState.CONNECTING ->
+        if (!statusNote.isNullOrBlank()) statusNote else stringResource(R.string.status_connecting)
       VpnConnectionState.DISCONNECTING -> stringResource(R.string.status_disconnecting)
       VpnConnectionState.DISCONNECTED -> stringResource(R.string.status_disconnected)
       VpnConnectionState.ERROR -> "Connection Failed"
